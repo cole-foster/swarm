@@ -9,6 +9,7 @@
 #include <unordered_set>
 #include <list>
 #include <memory>
+#include "unique-priority-queue.hpp"
 
 namespace hnswlib {
 typedef unsigned int tableint;
@@ -326,6 +327,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
             (!isMarkedDeleted(ep_id) && ((!isIdAllowed) || (*isIdAllowed)(getExternalLabel(ep_id))))) {
             char* ep_data = getDataByInternalId(ep_id);
             dist_t dist = fstdistfunc_(data_point, ep_data, dist_func_param_);
+            metric_distance_computations++;
             lowerBound = dist;
             top_candidates.emplace(dist, ep_id);
             if (!bare_bone_search && stop_condition) {
@@ -362,10 +364,9 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
             int *data = (int *) get_linklist0(current_node_id);
             size_t size = getListCount((linklistsizeint*)data);
 //                bool cur_node_deleted = isMarkedDeleted(current_node_id);
-            if (collect_metrics) {
+            // if (collect_metrics) {
                 metric_hops++;
-                metric_distance_computations+=size;
-            }
+            // }
 
 #ifdef USE_SSE
             _mm_prefetch((char *) (visited_array + *(data + 1)), _MM_HINT_T0);
@@ -387,6 +388,7 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
 
                     char *currObj1 = (getDataByInternalId(candidate_id));
                     dist_t dist = fstdistfunc_(data_point, currObj1, dist_func_param_);
+                    metric_distance_computations++;
 
                     bool flag_consider_candidate;
                     if (!bare_bone_search && stop_condition) {
@@ -1408,5 +1410,237 @@ class HierarchicalNSW : public AlgorithmInterface<dist_t> {
         }
         std::cout << "integrity ok, checked " << connections_checked << " connections\n";
     }
+
+
+
+//===========================================================================================
+//
+//
+//                      EDITS FOR MULTIPLE SEARCHES GREEDY
+//
+//
+//===========================================================================================
+
+    dist_t metrics_start_dist {0};
+    size_t metrics_hops {0};
+    size_t metrics_distances {0};
+
+    
+
+    // get entry-point node in bottom layer graph
+    tableint top_down_greedy(const void *query_data) {
+        tableint currObj = enterpoint_node_;
+        dist_t curdist = fstdistfunc_(query_data, getDataByInternalId(enterpoint_node_), dist_func_param_);
+
+        // top-down greedy search
+        for (int level = maxlevel_; level > 0; level--) {
+
+            // greedy search loop
+            bool changed = true;
+            while (changed) {
+                changed = false;
+                unsigned int *data;
+
+                data = (unsigned int *) get_linklist(currObj, level);
+                int size = getListCount(data);
+                // metric_hops++;
+
+                tableint *datal = (tableint *) (data + 1);
+                for (int i = 0; i < size; i++) {
+                    tableint cand = datal[i];
+                    if (cand < 0 || cand > max_elements_)
+                        throw std::runtime_error("cand error");
+                    dist_t d = fstdistfunc_(query_data, getDataByInternalId(cand), dist_func_param_);
+                    // metric_distance_computations++;
+
+                    if (d < curdist) {
+                        curdist = d;
+                        currObj = cand;
+                        changed = true;
+                    }
+                }
+            }
+        }
+
+        return currObj;
+    }
+
+
+
+    // get entry-point node in bottom layer graph
+    std::vector<tableint>
+    bottom_beam(const void *query_data, tableint start_node, size_t k) {
+        std::vector<tableint> neighbors(k);
+
+        // perform the beam search on bottom layer
+        std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> top_candidates;
+        top_candidates = beam_search_bottom_layer(start_node, query_data, std::max(ef_, k));
+
+        // collect result into vector, closest first
+        while (top_candidates.size() > k) top_candidates.pop();
+        for (int i = k - 1; i >= 0; i--) {
+            std::pair<dist_t, tableint> rez = top_candidates.top();
+            neighbors[i] = getExternalLabel(rez.second); 
+            top_candidates.pop();
+        }
+        return neighbors;
+    }
+
+
+    // bare_bone_search means there is no check for deletions and stop condition is ignored in return of extra performance
+    std::priority_queue<std::pair<dist_t,tableint>, std::vector<std::pair<dist_t,tableint>>, CompareByFirst>
+    beam_search_bottom_layer(tableint ep_id, const void *data_point, size_t ef) {
+        VisitedList *vl = visited_list_pool_->getFreeVisitedList();
+        vl_type *visited_array = vl->mass;
+        vl_type visited_array_tag = vl->curV;
+
+        // initialize data structures
+        std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> top_candidates;
+        std::priority_queue<std::pair<dist_t, tableint>, std::vector<std::pair<dist_t, tableint>>, CompareByFirst> candidate_set;
+
+        char* ep_data = getDataByInternalId(ep_id);
+        dist_t dist = fstdistfunc_(data_point, ep_data, dist_func_param_);
+        metrics_start_dist += dist;
+        metrics_distances++;
+
+        dist_t lowerBound = dist;
+        top_candidates.emplace(dist, ep_id);
+        candidate_set.emplace(-dist, ep_id);
+        visited_array[ep_id] = visited_array_tag;
+
+        // beam search loop
+        while (!candidate_set.empty()) {
+            std::pair<dist_t, tableint> current_node_pair = candidate_set.top();
+            dist_t candidate_dist = -current_node_pair.first;
+
+            // stopping condition
+            bool flag_stop_search;
+            flag_stop_search = candidate_dist > lowerBound;
+            if (flag_stop_search) {
+                break;
+            }
+            candidate_set.pop();
+            metrics_hops++;
+
+            // get neighbors
+            tableint current_node_id = current_node_pair.second;
+            int *data = (int *) get_linklist0(current_node_id);
+            size_t size = getListCount((linklistsizeint*)data);
+
+            // consider each neighbor
+            for (size_t j = 1; j <= size; j++) {
+                int candidate_id = *(data + j);
+
+                // check visited list
+                if (!(visited_array[candidate_id] == visited_array_tag)) {
+                    visited_array[candidate_id] = visited_array_tag;
+
+                    // compute distance to neighbor
+                    char *currObj1 = (getDataByInternalId(candidate_id));
+                    dist_t dist = fstdistfunc_(data_point, currObj1, dist_func_param_);
+                    metrics_distances++;
+
+                    // add to beam, if applicable
+                    bool flag_consider_candidate = (top_candidates.size() < ef || lowerBound > dist);
+                    if (flag_consider_candidate) {
+                        candidate_set.emplace(-dist, candidate_id);
+                        top_candidates.emplace(dist, candidate_id);
+
+                        // remove extra nodes from beam
+                        bool flag_remove_extra = (top_candidates.size() > ef);
+                        while (flag_remove_extra) {
+                            tableint id = top_candidates.top().second;
+                            top_candidates.pop();
+                            flag_remove_extra = (top_candidates.size() > ef);
+                        }
+
+                        if (!top_candidates.empty())
+                            lowerBound = top_candidates.top().first;
+                    }
+                }
+            }
+        }
+
+        visited_list_pool_->releaseVisitedList(vl);
+        return top_candidates;
+    }
+
+
+    // MULTIPLE GREEDY SEARCHES
+    std::vector<tableint> 
+    bottom_multiple_searches(const void *query_data, size_t k, std::vector<tableint> const& start_nodes, size_t num_starts) {
+        std::vector<tableint> neighbors(k, 0);
+
+        // perform the greedy searches
+        UniquePriorityQueue top_candidates;
+        for (size_t p = 0; p < num_starts; p++) {
+            greedy_search_bottom(start_nodes[p], query_data, top_candidates, k); //, visited_array, visited_array_tag);
+        }
+
+        // collect result into vector, closest first
+        while (top_candidates.size() > k) top_candidates.pop();
+        for (int i = k - 1; i >= 0; i--) {
+            if (top_candidates.size() == 0) break;
+            auto rez = top_candidates.top();
+            neighbors[i] = getExternalLabel(rez.second); 
+            top_candidates.pop();
+        }
+        return neighbors;
+    }
+
+    // greedy search
+    void greedy_search_bottom(tableint ep_id, const void *query_data, UniquePriorityQueue& top_candidates, size_t k) { //, vl_type *visited_array, vl_type visited_array_tag) {
+        // if (visited_array[ep_id] == visited_array_tag) return;
+        // visited_array[ep_id] = visited_array_tag;
+
+        tableint currObj = ep_id;
+        char* ep_data = getDataByInternalId(ep_id);
+        dist_t curdist = fstdistfunc_(query_data, ep_data, dist_func_param_);
+        metrics_start_dist += curdist;
+        metrics_distances++;
+
+        // greedy search loop
+        bool flag_changed = true;
+        while (flag_changed) {
+            flag_changed = false;
+            metrics_hops++;
+
+            // get neighbors
+            tableint *data = (tableint *) get_linklist0(currObj);
+            size_t size = getListCount((linklistsizeint*)data);
+
+            // consider each neighbor
+            for (size_t j = 1; j <= size; j++) {
+                tableint candidate_id = *(data + j);
+                // if (candidate_id < 0 || candidate_id > max_elements_) throw std::runtime_error("candidate_id error");
+                // if (visited_array[candidate_id] == visited_array_tag) continue;
+                // visited_array[candidate_id] = visited_array_tag;
+
+                dist_t dist = fstdistfunc_(query_data, getDataByInternalId(candidate_id), dist_func_param_);
+                metrics_distances++;
+
+                if (dist < curdist) {
+                    // if (visited_array[candidate_id] != visited_array_tag) { // make sure it has never been visited
+                        curdist = dist;
+                        currObj = candidate_id;
+                        flag_changed = true;
+                    // }
+                }
+
+                // update ongoing PQ
+                if (top_candidates.size() < k || dist < top_candidates.top().first) {
+                    top_candidates.emplace(dist, candidate_id);
+                    if (top_candidates.size() > k) top_candidates.pop();
+                }
+            }
+
+            // check, for next iteration, we haven't done this before
+            // if (visited_array[currObj] == visited_array_tag) break;
+            // visited_array[currObj] = visited_array_tag;
+        }
+
+        return;
+    }
+
 };
 }  // namespace hnswlib

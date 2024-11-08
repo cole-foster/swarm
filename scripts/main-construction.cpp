@@ -14,7 +14,7 @@
  */
 #include "../utils/CLI11.hpp"
 #include "../utils/datasets.hpp"
-#include "GraphHierarchy/graph-hierarchy.hpp"
+#include "../src/graph-hierarchy.hpp"
 
 // dataset parameters
 std::string dataset = "";
@@ -24,25 +24,25 @@ uint dataset_size = 0;
 uint testset_size = 1000;
 float* data_pointer;
 float* test_pointer;
+std::vector<std::vector<uint>> knn_gt; 
+size_t k = 0;
 
 // initializaitons
 std::chrono::high_resolution_clock::time_point tStart, tEnd;
 std::chrono::high_resolution_clock::time_point tStart1, tEnd1;
 
-void read_fbin(const std::string& filename, float*& data_pointer, uint& dimension, uint& dataset_size);
-void read_u8bin(const std::string& filename, float*& data_pointer, uint& dimension, uint& dataset_size);
-
 // main script
 int main(int argc, char** argv) {
-    for (int i = 0; i < argc; i++)
-        printf("%s ", argv[i]);
+    for (int i = 0; i < argc; i++) printf("%s ", argv[i]);
     printf("\n");
     CLI::App app{"Construct Approximate HSP"};
 
     // path to dataset
     app.add_option("-d,--dataset", dataset, "dataset");
 
-    // index + graph parameters
+    // graph parameters
+    bool flag_knn = false;
+    app.add_option("--knn", flag_knn, "flag_knn");
     int s = 10;
     app.add_option("-s,--s", s, "s");
     int p = 100;
@@ -51,16 +51,44 @@ int main(int argc, char** argv) {
     app.add_option("-M,--max_neighbors", max_neighbors, "max_neighbors");
     CLI11_PARSE(app, argc, argv);
 
+    // get the dataset, 
     std::string dataset_path = "";
     distances::SpaceInterface<float>* space;
     if (dataset == "sift") {
-        dataset_path = "/users/cfoste18/scratch/datasets/bigann/base.1B.u8bin.crop_nb_10000000";
-        read_u8bin(dataset_path, data_pointer, dimension, dataset_size);
+        // input 0 below to get all k gt 
+        Datasets::SIFT10M(data_pointer, dimension, dataset_size, test_pointer, testset_size, knn_gt, k);
         space = new distances::L2Space(dimension);
     } else if (dataset == "deep") {
-        dataset_path = "/users/cfoste18/scratch/datasets/deep1b/base.1B.fbin.crop_nb_10000000";
-        read_fbin(dataset_path, data_pointer, dimension, dataset_size);
+        // input 0 below to get all k gt 
+        Datasets::DEEP10M(data_pointer, dimension, dataset_size, test_pointer, testset_size, knn_gt, k);
         space = new distances::L2Space(dimension);
+    } else if (dataset == "glove") {
+        // input 0 below to get all k gt 
+        Datasets::glove(data_pointer, dimension, dataset_size, test_pointer, testset_size, knn_gt, k);
+        space = new distances::InnerProductSpace(dimension);
+
+        // need to normalize
+        for (uint i = 0; i < dataset_size; i++) {
+            float norm = 0;
+            for (uint d = 0; d < dimension; d++) {
+                norm += (data_pointer[i*dimension+d] * data_pointer[i*dimension+d]);
+            }
+            norm = std::sqrt(norm);
+            for (uint d = 0; d < dimension; d++) {
+                data_pointer[i*dimension+d] /= norm;
+            }
+        }
+        for (uint i = 0; i < testset_size; i++) {
+            float norm = 0;
+            for (uint d = 0; d < dimension; d++) {
+                norm += (test_pointer[i*dimension+d] * test_pointer[i*dimension+d]);
+            }
+            norm = std::sqrt(norm);
+            for (uint d = 0; d < dimension; d++) {
+                test_pointer[i*dimension+d] /= norm;
+            }
+        }
+        
     }
 
     // intialize the index
@@ -70,7 +98,8 @@ int main(int argc, char** argv) {
     }
     delete[] data_pointer;
 
-    if (true) {
+    // Build the kNN Graph
+    if (flag_knn) {
 
         // fetch or create the graph
         std::string graph_path = "/users/cfoste18/scratch/graphs/aknn/aknn-" + dataset + "-D-" + std::to_string(dimension)
@@ -93,7 +122,9 @@ int main(int argc, char** argv) {
             GH->saveGraph(graph_path, dimension);
         }
 
-    } else {
+    } 
+    // Build the HSP Graph
+    else {
 
         // fetch or create the graph
         std::string graph_path = "/users/cfoste18/scratch/graphs/ahsp/ahsp-" + dataset + "-D-" + std::to_string(dimension)
@@ -123,90 +154,4 @@ int main(int argc, char** argv) {
     delete GH;
     printf("Done! Have a good day! :)\n");
     return 0;
-}
-
-
-
-void read_fbin(const std::string& filename, float*& data_pointer, uint& dimension, uint& dataset_size) {
-    printf("Fetching dataset: %s\n", filename.c_str());
-
-    std::ifstream input_file(filename, std::ios::binary);
-    if (!input_file.is_open()) {
-        throw std::runtime_error("Unable to open file: " + filename);
-    }
-
-    // Read the dataset size (first 4 bytes, i.e., an int)
-    int read_num_vectors;
-    input_file.read(reinterpret_cast<char*>(&read_num_vectors), sizeof(int));
-    dataset_size = (uint) read_num_vectors;
-    printf(" * N = %u\n", dataset_size);
-
-    // Read the dimension (first 4 bytes, i.e., an int)
-    int read_dimension;
-    input_file.read(reinterpret_cast<char*>(&read_dimension), sizeof(int));
-    dimension = (uint) read_dimension;
-    printf(" * D = %u\n", dimension);
-
-    // Get the file size to determine how many vectors are in the file
-    input_file.seekg(0, std::ios::end);
-    size_t file_size = input_file.tellg();
-    input_file.seekg(2*sizeof(int), std::ios::beg);  // Go back to just after the dimension
-    if (dataset_size != (uint) (file_size) / (dimension * sizeof(float))) {
-        throw std::runtime_error("Incorrect num vectors / filesize");
-    }
-
-    // Create a container for the vectors
-    data_pointer = new float[(size_t) dataset_size * (size_t) dimension];
-
-    // Read all the vectors
-    for (size_t i = 0; i < (size_t) dataset_size; ++i) {
-        input_file.read(reinterpret_cast<char*>(data_pointer + i*dimension), dimension * sizeof(float));
-    }
-
-    input_file.close();
-    return;
-}
-
-void read_u8bin(const std::string& filename, float*& data_pointer, uint& dimension, uint& dataset_size) {
-    printf("Fetching dataset: %s\n", filename.c_str());
-
-    std::ifstream input_file(filename, std::ios::binary);
-    if (!input_file.is_open()) {
-        throw std::runtime_error("Unable to open file: " + filename);
-    }
-
-    // Read the dataset size (first 4 bytes, i.e., an int)
-    int read_num_vectors;
-    input_file.read(reinterpret_cast<char*>(&read_num_vectors), sizeof(int));
-    dataset_size = (uint) read_num_vectors;
-    printf(" * N = %u\n", dataset_size);
-
-    // Read the dimension (first 4 bytes, i.e., an int)
-    int read_dimension;
-    input_file.read(reinterpret_cast<char*>(&read_dimension), sizeof(int));
-    dimension = (uint) read_dimension;
-    printf(" * D = %u\n", dimension);
-
-    // Get the file size to determine how many vectors are in the file
-    input_file.seekg(0, std::ios::end);
-    size_t file_size = input_file.tellg();
-    input_file.seekg(2*sizeof(int), std::ios::beg);  // Go back to just after the dimension
-    if (dataset_size != (file_size) / (dimension * sizeof(uint8_t))) {
-        throw std::runtime_error("Incorrect num vectors / filesize");
-    }
-
-    // Create a container for the vectors
-    data_pointer = new float[(size_t) dataset_size * (size_t) dimension];
-
-    // Read all the vectors
-    std::vector<uint8_t> temp_vec(dimension);
-    for (size_t i = 0; i < dataset_size; ++i) {
-        input_file.read(reinterpret_cast<char*>(temp_vec.data()), dimension * sizeof(uint8_t));
-        for (size_t d = 0; d < dimension; d++) {
-            data_pointer[i*dimension + d] = static_cast<float> (temp_vec[d]);
-        }
-    }
-
-    input_file.close();
-    return;
 }

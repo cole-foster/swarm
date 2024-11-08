@@ -27,6 +27,7 @@
 #include "distances.h"
 #include "utils.hpp"
 #include "visited_list_pool.h"
+#include "unique-priority-queue.hpp"
 
 typedef unsigned uint;
 struct Level {
@@ -1110,6 +1111,7 @@ class GraphHierarchy {
         while (!candidateSet.empty()) {
             uint candidate_node = candidateSet.top().second;
             float candidate_distance = -candidateSet.top().first;
+            // printf("iter dist: %.4f\n",candidate_distance);
 
             // if we have explored all points in our beam, stop
             if ((candidate_distance > lower_bound) && (topCandidates.size() >= beam_size)) break;
@@ -1123,7 +1125,7 @@ class GraphHierarchy {
                 uint neighbor_node = neighbors[i];
 
                 //  - break condition
-                if (search_max_neighbors_ > 0 && i >= search_max_neighbors_) break;
+                // if (search_max_neighbors_ > 0 && i >= search_max_neighbors_) break;
 
                 // - skip if already visisted
                 if (visited_array[neighbor_node] == visited_array_tag) continue;
@@ -1132,7 +1134,6 @@ class GraphHierarchy {
                 // add to beam if closer than some point in the beam, or beam not yet full
                 float const dist = compute_distance(query_ptr, neighbor_node);
                 metric_distanceCount_++;
-
 
                 if (topCandidates.size() < beam_size || dist <= lower_bound) {
                     candidateSet.emplace(-dist, neighbor_node);
@@ -1149,23 +1150,175 @@ class GraphHierarchy {
         return topCandidates;
     }
 
+ 
+    // greedy search
+    void greedy_search_bottom(const void *query_ptr_v, uint start_node, UniquePriorityQueue& top_candidates, size_t k) { 
+        char* query_ptr = (char*) (query_ptr_v);
+
+        uint current_node = start_node;
+        float current_dist = compute_distance(query_ptr, current_node);
+        metric_starting_distance_ += current_dist;
+        metric_distanceCount_++;
+
+        // greedy search loop
+        bool flag_changed = true;
+        while (flag_changed) {
+            flag_changed = false;
+            metric_numHops_++;
+
+            // - get neighbors of current node          
+            uint num_neighbors;
+            uint* neighbors = get_neighbors(current_node, num_neighbors);
+            for (int i = 0; i < num_neighbors; i++) {
+                uint neighbor_node = neighbors[i];
+
+                // distance to current ndoe
+                float dist = compute_distance(query_ptr, neighbor_node); 
+                metric_distanceCount_++;
+
+                if (dist < current_dist) {
+                    flag_changed = true;
+                    current_dist = dist;
+                    current_node = neighbor_node;
+                }
+
+                // update ongoing PQ
+                if (top_candidates.size() < k || dist < top_candidates.top().first) {
+                    top_candidates.emplace(dist, neighbor_node);
+                    if (top_candidates.size() > k) top_candidates.pop();
+                }
+            }
+        }
+
+        return;
+    }
+
+    // greedy search
+    void greedy_search_bottom_mod(const void *query_ptr_v, uint start_node, UniquePriorityQueue& top_candidates, size_t k) { 
+        char* query_ptr = (char*) (query_ptr_v);
+
+        uint current_node = start_node;
+        float current_dist = compute_distance(query_ptr, current_node);
+        metric_starting_distance_ += current_dist;
+        metric_distanceCount_++;
+
+        // greedy search loop
+        bool flag_changed = true;
+        while (flag_changed) {
+            flag_changed = false;
+            metric_numHops_++;
+
+            // - get neighbors of current node          
+            uint num_neighbors;
+            uint* neighbors = get_neighbors(current_node, num_neighbors);
+            for (int i = 0; i < num_neighbors; i++) {
+                uint neighbor_node = neighbors[i];
+
+                // distance to current ndoe
+                float dist = compute_distance(query_ptr, neighbor_node); 
+                metric_distanceCount_++;
+
+                if (dist < current_dist) {
+                    flag_changed = true;
+                    current_dist = dist;
+                    current_node = neighbor_node;
+                }
+
+                // update ongoing PQ
+                if (top_candidates.size() < k || dist < top_candidates.top().first) {
+                    top_candidates.emplace(dist, neighbor_node);
+                    if (top_candidates.size() > k) top_candidates.pop();
+                }
+            }
+        }
+
+        // SEARCH FOR THE A-NN
+        uint query_node = top_candidates.best.second;
+        if (current_node == query_node) return;
+        current_dist = compute_distance(query_node, current_node);
+        metric_distanceCount_++;
+
+        // greedy search loop
+        while (flag_changed) {
+            flag_changed = false;
+            metric_numHops_++;
+
+            // - get neighbors of current node          
+            uint num_neighbors;
+            uint* neighbors = get_neighbors(current_node, num_neighbors);
+            for (int i = 0; i < num_neighbors; i++) {
+                uint neighbor_node = neighbors[i];
+
+                // distance to current ndoe
+                float dist = compute_distance(query_node, neighbor_node); 
+                metric_distanceCount_++;
+
+                if (dist < current_dist) {
+                    flag_changed = true;
+                    current_dist = dist;
+                    current_node = neighbor_node;
+                }
+
+                // update ongoing PQ
+                if (top_candidates.size() < k || dist < top_candidates.top().first) {
+                    top_candidates.emplace(dist, neighbor_node);
+                    if (top_candidates.size() > k) top_candidates.pop();
+                }
+            }
+        }
+
+        return;
+    }
+    
+
 
     // - perform search using graph
-    std::vector<uint> search_start(const void* query_ptr_v, uint start_node, int k = 1) {
+    std::vector<uint> beam_search_start(const void* query_ptr_v, uint start_node, int k = 1) {
         char* query_ptr = (char*) query_ptr_v;
-
-        // perform the beam search
         int beamSize = search_beam_size_;
         if (beamSize < k) beamSize = k;
-        std::priority_queue<std::pair<float, uint>> topCandidates = beamSearch(query_ptr, start_node, beamSize);
+        // beamSize = 1;
 
-        // convert to vec, closest first
-        while (topCandidates.size() > k) topCandidates.pop();
-        std::vector<uint> res_vec(k);
+        // search
+        // printf("begin\n");
+        std::priority_queue<std::pair<float, uint>> res = beamSearch(query_ptr, start_node, beamSize);
+        // printf("end\n");
+
+        // convert to vec
+        std::vector<uint> result_vec(k);
+        while (res.size() > k) res.pop();
         for (int i = k - 1; i >= 0; i--) {
-            res_vec[i] = topCandidates.top().second;
-            topCandidates.pop();
+            if (res.size() == 0) break;
+            auto rez = res.top();
+            result_vec[i] = rez.second; 
+            // printf("%.4f\n",rez.first);
+            res.pop();
         }
-        return res_vec;
+        return result_vec;
     }
+
+    // MULTIPLE GREEDY SEARCHES
+    std::vector<uint> 
+    multiple_greedy_searches(const void *query_ptr_v, size_t k, std::vector<uint> const& start_nodes, size_t num_starts) {
+        std::vector<uint> neighbors(k, 0);
+
+        // perform the greedy searches
+        UniquePriorityQueue top_candidates;
+        for (size_t p = 0; p < num_starts; p++) {
+            greedy_search_bottom(query_ptr_v, start_nodes[p], top_candidates, k);
+            // greedy_search_bottom_mod(query_ptr_v, start_nodes[p], top_candidates, k);
+        }
+
+        // collect result into vector, closest first
+        while (top_candidates.size() > k) top_candidates.pop();
+        for (int i = k - 1; i >= 0; i--) {
+            if (top_candidates.size() == 0) break;
+            auto rez = top_candidates.top();
+            neighbors[i] = rez.second; 
+            top_candidates.pop();
+        }
+        return neighbors;
+    }
+
+
 };

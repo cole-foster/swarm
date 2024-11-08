@@ -148,32 +148,56 @@ class SATree : public Skeleton {
 ||
 |=======================================================================================================================
 */
+
     // construct the SA-Tree
     // essentially, just a monotonic path from the root node to all indices
-    void build(int scaling = 0) {
-        if (verbose_) printf("Building the SA-Tree\n");
+    // std::vector<uint> indices_;
+    void build_sample(int scaling = 0) {
+        if (verbose_) printf("Just sampling pivots from the dataset\n");
 
         // Use the full dataset or sample the dataset
-        std::vector<uint> indices;
         if (scaling > 1) {
-            sample_dataset(scaling, indices);
+            sample_dataset(scaling, indices_);
         } else {
             if (verbose_) printf(" * creating on full dataset\n");
-            indices.resize(dataset_size_);
-            std::iota(indices.begin(), indices.end(), 0);
+            indices_.resize(dataset_size_);
+            std::iota(indices_.begin(), indices_.end(), 0);
         }
 
         // shuffle the indices 
         if (verbose_) printf(" * shuffling dataset indices\n");
         std::mt19937 rng(random_seed_*7);
-        std::shuffle(indices.begin(), indices.end(), rng);  // shuffle the indices
-        root_node_ = indices[0];
+        std::shuffle(indices_.begin(), indices_.end(), rng);  // shuffle the indices
+        if (verbose_) printf(" * done!! \n");
+        return;
+    }
+
+    // construct the SA-Tree
+    // essentially, just a monotonic path from the root node to all indices
+    std::vector<uint> indices_;
+    void build(int scaling = 0) {
+        if (verbose_) printf("Building the SA-Tree\n");
+
+        // Use the full dataset or sample the dataset
+        if (scaling > 1) {
+            sample_dataset(scaling, indices_);
+        } else {
+            if (verbose_) printf(" * creating on full dataset\n");
+            indices_.resize(dataset_size_);
+            std::iota(indices_.begin(), indices_.end(), 0);
+        }
+
+        // shuffle the indices 
+        if (verbose_) printf(" * shuffling dataset indices\n");
+        std::mt19937 rng(random_seed_*7);
+        std::shuffle(indices_.begin(), indices_.end(), rng);  // shuffle the indices
+        root_node_ = indices_[0];
         if (verbose_) printf(" * root_node_ = %u\n", root_node_);
 
         // recursively construct the sa-tree
         if (verbose_) printf(" * building the sa-tree on the indices... \n");
-        graph_ = new Graph(indices);
-        recursive_monotonicity(root_node_, indices);
+        graph_ = new Graph(indices_);
+        recursive_monotonicity(root_node_, indices_);
         if (verbose_) graph_->print_graph_stats();
         if (verbose_) printf(" * done!! \n");
         return;
@@ -333,6 +357,22 @@ class SATree : public Skeleton {
         }
 
         return current_node;
+    }
+
+    // search the sa-tree, starting from the root node
+    uint search_bruteforce(float* query_ptr) {
+
+        uint best_node;
+        float best_node_distance = HUGE_VAL;
+        for (uint current_node : indices_) {
+            float current_node_distance = compute_distance(query_ptr, current_node);
+            if (current_node_distance < best_node_distance) {
+                best_node_distance = current_node_distance;
+                best_node = current_node;
+            }
+        }
+
+        return best_node;
     }
 
 };

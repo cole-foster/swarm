@@ -9,8 +9,8 @@
 #include <vector>
 #include <functional>
 
-#include "GraphHierarchy/distances.h"
-#include "GraphHierarchy/utils.hpp"
+#include "distances.h"
+#include "utils.hpp"
 
 typedef unsigned uint;
 class Skeleton {

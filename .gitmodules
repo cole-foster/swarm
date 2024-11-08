@@ -1,0 +1,3 @@
+[submodule "include/HighFive"]
+	path = include/HighFive
+	url = https://github.com/BlueBrain/HighFive.git
