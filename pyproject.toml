@@ -1,0 +1,19 @@
+[build-system]
+requires = ["scikit-build-core>=0.10", "pybind11>=2.12"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "swarm"
+version = "0.1.0"
+description = "Low-latency graph-based search library using intra-query parallelism"
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [{name = "Cole Foster"}]
+license = {text = "Apache-2.0"}
+dependencies = ["numpy"]
+
+[tool.scikit-build]
+wheel.py-api = "py3"
+build.verbose = true
+cmake.version = ">=3.20"
+cmake.args = []

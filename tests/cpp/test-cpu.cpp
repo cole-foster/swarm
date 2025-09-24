@@ -12,6 +12,7 @@
 #ifndef DATA_DIR
     #define DATA_DIR "/users/cfoste18/data/cfoste18/ICDE-2025/data/"
 #endif
+#define CPU_ONLY_
 #include <stdio.h>
 #include <chrono>
 #include <fstream>
@@ -19,10 +20,9 @@
 #include <random>
 #include <vector>
 
-#include "utils/utils.hpp"
-#define CPU_ONLY_
-#include "utils/datasets.hpp"
-#include "include/swarm/cpu/swarm-cpu.hpp"
+#include "../../utils/utils.hpp"
+#include "../../utils/datasets.hpp"
+#include "../../include/swarm/cpu/swarm-cpu.hpp"
 
 // dataset params
 std::string dataset = "MSSPACEV_1M";

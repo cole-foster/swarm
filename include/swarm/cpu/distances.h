@@ -801,54 +801,54 @@ class InnerProductSpace : public SpaceInterface<float> {
   InnerProductSpace(size_t dim) {
     fstdistfunc_ = InnerProductDistance;
 
-    printf("Specifying vectorization level...\n");
+    // printf("Specifying vectorization level...\n");
 #if defined(USE_AVX) || defined(USE_SSE) || defined(USE_AVX512)
-    printf(" * using SSE / AVX / AVX512\n");
+    // printf(" * using SSE / AVX / AVX512\n");
 
   #if defined(USE_AVX512)
-    printf(" * Capable of AVX512\n");
+    // printf(" * Capable of AVX512\n");
     if (AVX512Capable()) {
-      printf("   - Using InnerProductSIMD16ExtAVX512\n");
+      // printf("   - Using InnerProductSIMD16ExtAVX512\n");
       InnerProductSIMD16Ext = InnerProductSIMD16ExtAVX512;
       InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtAVX512;
     } else if (AVXCapable()) {
-      printf("   - Using InnerProductSIMD16ExtAVX\n");
+      // printf("   - Using InnerProductSIMD16ExtAVX\n");
       InnerProductSIMD16Ext = InnerProductSIMD16ExtAVX;
       InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtAVX;
     }
   #elif defined(USE_AVX)
-    printf(" * Capable of AVX (SIMD16)\n");
+    // printf(" * Capable of AVX (SIMD16)\n");
     if (AVXCapable()) {
-      printf("   - Using InnerProductSIMD16ExtAVX\n");
+      // printf("   - Using InnerProductSIMD16ExtAVX\n");
       InnerProductSIMD16Ext = InnerProductSIMD16ExtAVX;
       InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtAVX;
     }
   #endif
   #if defined(USE_AVX)
-    printf(" * Capable of AVX (SIMD4)\n");
+    // printf(" * Capable of AVX (SIMD4)\n");
     if (AVXCapable()) {
-      printf("   - Using InnerProductSIMD4ExtAVX\n");
+      // printf("   - Using InnerProductSIMD4ExtAVX\n");
       InnerProductSIMD4Ext = InnerProductSIMD4ExtAVX;
       InnerProductDistanceSIMD4Ext = InnerProductDistanceSIMD4ExtAVX;
     }
   #endif
 
-    printf(" * dimensionality-based vectorization function: \n");
+    // printf(" * dimensionality-based vectorization function: \n");
     if (dim % 16 == 0) {
-      printf("   - divisible by 16\n");
+      // printf("   - divisible by 16\n");
       fstdistfunc_ = InnerProductDistanceSIMD16Ext;
     } else if (dim % 4 == 0) {
-      printf("   - divisible by 4\n");
+      // printf("   - divisible by 4\n");
       fstdistfunc_ = InnerProductDistanceSIMD4Ext;
     } else if (dim > 16) {
-      printf("   - greater than 16\n");
+      // printf("   - greater than 16\n");
       fstdistfunc_ = InnerProductDistanceSIMD16ExtResiduals;
     } else if (dim > 4) {
-      printf("   - greater than 4\n");
+      // printf("   - greater than 4\n");
       fstdistfunc_ = InnerProductDistanceSIMD4ExtResiduals;
     }
 #endif
-    printf(" * done!\n");
+    // printf(" * done!\n");
     dim_ = dim;
     data_size_ = dim * sizeof(float);
   }
