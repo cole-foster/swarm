@@ -1,12 +1,21 @@
 #pragma once
 
+/*
+|=======================================================================================================================
+||
+||                      Visited List Pool
+||
+||  * DIRECTLY OBTAINED FROM HNSWLIB (https://github.com/nmslib/hnswlib.git)
+||  * used as a visited list during graph search
+||  * handles multithreading, not initializing more arrays than necessary
+||
+|=======================================================================================================================
+*/
 #include <mutex>
 #include <string.h>
 #include <deque>
 
-namespace hnswlib {
 typedef unsigned short int vl_type;
-
 class VisitedList {
  public:
     vl_type curV;
@@ -75,4 +84,3 @@ class VisitedListPool {
         }
     }
 };
-}  // namespace hnswlib
