@@ -7,7 +7,7 @@ add_executable(test_dataset
 
 target_include_directories(test_dataset PRIVATE
     ${CMAKE_SOURCE_DIR}/include/swarm
-    ${CMAKE_CURRENT_SOURCE_DIR}/tests # for doctest header if placed here
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests # for doctest header
 )
 
 add_test(NAME test_dataset COMMAND test_dataset)

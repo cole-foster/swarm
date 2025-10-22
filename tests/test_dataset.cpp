@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include "dataset.hpp"
 #include "doctest.h"
@@ -41,7 +42,7 @@ TEST_CASE("Dataset constructed from raw pointer copies data and reports info") {
   const size_t n = 2;
   data_t src[n * dim] = {1.0f, 2.0f, 3.0f, 4.5f, 5.5f, 6.5f};
 
-  Dataset ds(src, dim, n, DistanceType::L2);
+  Dataset ds(src, dim, n, "L2");
 
   // Verify print output has expected fields and values
   std::string out = capture_print_info_output(ds);
@@ -49,4 +50,43 @@ TEST_CASE("Dataset constructed from raw pointer copies data and reports info") {
   CHECK(out.find("* dataset: given") != std::string::npos);
   CHECK(out.find("* dimension: 3") != std::string::npos);
   CHECK(out.find("* dataset_size: 2") != std::string::npos);
+}
+
+TEST_CASE("Distance computations: L2 (squared) and IP (1 - inner product)") {
+  const size_t dim = 3;
+  const size_t n = 2;
+  data_t src[n * dim] = {1.0f, 2.0f, 3.0f, 4.5f, 5.5f, 6.5f};
+
+  // L2 squared distance between v0=[1,2,3] and v1=[4.5,5.5,6.5]
+  // diff = [3.5, 3.5, 3.5] -> sumsq = 3 * 12.25 = 36.75
+  Dataset ds_l2(src, dim, n, "L2");
+  float d01_l2 = ds_l2.compute_distance(0, 1);
+  float d10_l2 = ds_l2.compute_distance(1, 0);
+  CHECK(d01_l2 == doctest::Approx(36.75f));
+  CHECK(d10_l2 == doctest::Approx(36.75f));
+
+  // IP distance defined as 1 - inner_product
+  // dot = 1*4.5 + 2*5.5 + 3*6.5 = 35.0 -> dist = 1 - 35 = -34
+  Dataset ds_ip(src, dim, n, "IP");
+  float d01_ip = ds_ip.compute_distance(0, 1);
+  float d10_ip = ds_ip.compute_distance(1, 0);
+  CHECK(d01_ip == doctest::Approx(-34.0f));
+  CHECK(d10_ip == doctest::Approx(-34.0f));
+}
+
+TEST_CASE("get_index_data returns exact vector copy") {
+  const size_t dim = 3;
+  const size_t n = 2;
+  data_t src[n * dim] = {1.0f, 2.0f, 3.0f, 4.5f, 5.5f, 6.5f};
+  Dataset ds(src, dim, n, "L2");
+
+  std::vector<data_t> v0 = ds.get_index_data(0);
+  std::vector<data_t> v1 = ds.get_index_data(1);
+
+  REQUIRE(v0.size() == dim);
+  REQUIRE(v1.size() == dim);
+  for (size_t i = 0; i < dim; ++i) {
+    CHECK(v0[i] == doctest::Approx(src[i]));
+    CHECK(v1[i] == doctest::Approx(src[dim + i]));
+  }
 }
