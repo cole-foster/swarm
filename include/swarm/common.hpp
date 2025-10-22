@@ -9,6 +9,7 @@
 ///
 
 #include <cstdint>
+#include <stdexcept>
 
 namespace swarm {
     using uint = uint32_t;

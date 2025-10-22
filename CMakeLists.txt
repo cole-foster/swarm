@@ -21,3 +21,12 @@ add_executable(swarm_example
 target_include_directories(swarm_example PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/include/swarm
 )
+
+# Optionally enable tests (requires doctest header in tests/)
+option(SWARM_ENABLE_TESTS "Build and run unit tests" OFF)
+
+if(SWARM_ENABLE_TESTS)
+	include(CTest)
+	enable_testing()
+	add_subdirectory(tests)
+endif()

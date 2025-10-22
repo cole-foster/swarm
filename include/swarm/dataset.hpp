@@ -20,14 +20,18 @@ class Dataset {
  public:
 
   Dataset() {};
+  Dataset(std::string dataset_name, std::string path) {
+    load(dataset_name, path);
+  }
+  Dataset(data_t* data, size_t dimension, size_t dataset_size, DistanceType distance_type);
   ~Dataset() {
     if (data_) {
       delete[] data_;
     }
   }
 
-  void load(std::string path, std::string dataset_name);
-  void print_info() {
+  void load(std::string dataset_name, std::string path);
+  void print_info() const {
     printf("Dataset Information\n");
     printf(" * dataset: %s\n", dataset_name_.c_str());
     printf(" * dimension: %u\n", (uint) dimension_);

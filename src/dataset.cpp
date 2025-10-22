@@ -10,6 +10,8 @@
 #include "dataset.hpp"
 #include "utils.hpp"
 
+#include <cstring>
+
 
 namespace swarm {
 
@@ -18,10 +20,25 @@ void load_MSSPACEV1M(std::string path, data_t*& data, size_t& dimension, size_t&
     read_i8bin(path, data, dimension, dataset_size);
 }
 
+// 
+Dataset::Dataset(data_t* data, size_t dimension, size_t dataset_size, DistanceType distance_type):
+    dimension_(dimension), dataset_size_(dataset_size), distance_type_(distance_type) {
 
+    dataset_name_ = "given";
+
+    try {
+        data_ = new data_t[dataset_size_ * dimension_];
+    } catch (const std::bad_alloc& e) {
+        throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(dataset_size_ * dimension_ * sizeof(data_t)));
+    }
+
+    std::memcpy(data_, data, dataset_size_*dimension_*sizeof(data_t));
+}
 
 /// 
-void Dataset::load(std::string path, std::string dataset_name) {
+void Dataset::load(std::string dataset_name, std::string path) {
+    if (data_) delete[] data_;
+
     dataset_name_ = dataset_name;
     if (dataset_name_ == "MSSPACEV1M") {
         dimension_ = 100;

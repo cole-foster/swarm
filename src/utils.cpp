@@ -54,7 +54,7 @@ void swarm::read_i8bin(std::string filename, data_t*& data_pointer, size_t& dime
     try {
         data_pointer = new data_t[dataset_size * dimension];
     } catch (const std::bad_alloc& e) {
-        throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(dataset_size * dimension));
+        throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(dataset_size * dimension * sizeof(data_t)));
     }
 
     // Read all the vectors, converting int8_t to data_t
