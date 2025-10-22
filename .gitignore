@@ -1,3 +1,4 @@
 .vscode/
-t_*
-.venv/
+build/
+bin/
+.clang-format

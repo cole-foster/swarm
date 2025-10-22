@@ -1,34 +1,23 @@
-cmake_minimum_required(VERSION 3.20)
-project(SWARMLIB LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.15)
 
-# Find OpenMP
-find_package(OpenMP REQUIRED)
+project(swarm_icde LANGUAGES CXX)
 
-# Header-only library target so both C++ and Python modules can include it
-add_library(swarmlib_headers INTERFACE)
-target_include_directories(swarmlib_headers INTERFACE
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include>)
-target_compile_features(swarmlib_headers INTERFACE cxx_std_17)
-target_link_libraries(swarmlib_headers INTERFACE OpenMP::OpenMP_CXX)
+# Use at least C++17 (C++14 is sufficient for digit separators, but 17 is a good default)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-# pybind11 (provided by pip-installed pybind11)
-find_package(pybind11 CONFIG REQUIRED)
+# Put runtime binaries under bin/
+# set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin)
 
-# CPU module
-pybind11_add_module(swarm MODULE bindings/bindings.cpp)
-target_link_libraries(swarm PRIVATE swarmlib_headers)
+# Single executable including your sources directly (minimal and easy to follow)
+add_executable(swarm_example
+	scripts/main.cpp
+	src/dataset.cpp
+	src/utils.cpp
+)
 
-
-# Optional: faster compile, smaller symbols
-if(MSVC)
-  target_compile_options(swarm PRIVATE /O2 /EHsc)
-else()
-  target_compile_options(swarm PRIVATE -O3 -fvisibility=hidden)
-endif()
-
-# ensure it is packaged/installed
-install(TARGETS swarm
-  LIBRARY DESTINATION .      # Unix-like (the .so/.dylib)
-  RUNTIME DESTINATION .      # Windows (the .pyd)
+# Make headers in include/swarm/ available as "#include \"dataset.hpp\""
+target_include_directories(swarm_example PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/include/swarm
 )
