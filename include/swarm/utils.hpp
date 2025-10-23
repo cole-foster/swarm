@@ -17,7 +17,11 @@ namespace swarm {
 
 
 // functions for loading datasets
-void read_i8bin(std::string path, data_t*& data, size_t& dimension, size_t& dataset_size);
+void read_dataset_i8bin(std::string path, data_t*& data, size_t& dataset_size, size_t& dimension);
+
+
+// functions for loading graphs
+void read_graph_u32bin(std::string path, index_t*& graph, size_t& dataset_size, size_t& degree);
 
 
 

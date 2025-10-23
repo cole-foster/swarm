@@ -10,11 +10,14 @@
 
 #include <cstdint>
 #include <stdexcept>
+#include <limits>
 
 namespace swarm {
     using uint = uint32_t;
     using index_t = uint32_t;
     using data_t = float;
+
+    const index_t INVALID_INDEX = std::numeric_limits<index_t>::max();
 
 
 
