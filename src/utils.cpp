@@ -15,10 +15,10 @@
 
 namespace swarm {
 
-
-// read a file in i8bin format
+// MARK: LOAD DATASET
+// load a dataset file in i8bin format
 //  num_rows (uint32_t), num_columns (uint32_t), values (int8_t)
-void read_dataset_i8bin(std::string path, data_t*& data, size_t& dataset_size, size_t& dimension) {
+void load_dataset_i8bin(std::string path, data_t*& data, size_t& dataset_size, size_t& dimension) {
     size_t expected_dataset_size = dataset_size;
     size_t expected_dimension = dimension;
 
@@ -73,10 +73,10 @@ void read_dataset_i8bin(std::string path, data_t*& data, size_t& dataset_size, s
 }
 
 
-
-// read a file in u32bin format
-//  num_rows (uint32_t), num_columns (uint32_t), values (uint32_t)
-void read_graph_u32bin(std::string path, index_t*& graph, size_t& dataset_size, size_t& degree)  {
+// MARK: LOAD GRAPH
+// read a graph, stored in u32bin format
+//  num_rows (uint32_t), num_columns (uint32_t), values (uint32_t/index_t)
+void load_graph(std::string path, index_t*& graph, size_t& dataset_size, size_t& degree)  {
     size_t expected_dataset_size = dataset_size;
 
     // Open the file
@@ -97,9 +97,6 @@ void read_graph_u32bin(std::string path, index_t*& graph, size_t& dataset_size, 
     uint32_t num_cols;
     input_file.read(reinterpret_cast<char*>(&num_cols), sizeof(uint32_t));
     degree = (size_t) num_cols;
-    // if (degree != expected_degree) {
-    //     throw std::runtime_error("degree different than expected: " + std::to_string(degree));
-    // }
 
     // Get the file size to determine how many vectors are in the file
     input_file.seekg(0, std::ios::end);
@@ -116,19 +113,41 @@ void read_graph_u32bin(std::string path, index_t*& graph, size_t& dataset_size, 
         throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(dataset_size * degree * sizeof(index_t)));
     }
 
-    // Read all the vectors, converting uint32_t to data_t
-    std::vector<uint32_t> temp_vec(degree);
-    for (size_t i = 0; i < dataset_size; ++i) {
-        input_file.read(reinterpret_cast<char*>(temp_vec.data()), degree * sizeof(uint32_t));
-        for (size_t d = 0; d < degree; d++) {
-            graph[i * degree + d] = static_cast<data_t>(temp_vec[d]);
-        }
-    }
+    // Read all the vectors
+    input_file.read(reinterpret_cast<char*>(graph), dataset_size * degree * sizeof(index_t));
 
+    // Close the file
     input_file.close();
     return;
 }
 
+
+// MARK: SAVE GRAPH
+// read a graph, stored in u32bin format
+//  num_rows (uint32_t), num_columns (uint32_t), values (uint32_t/index_t)
+void save_graph(std::string path, index_t*& graph, size_t dataset_size, size_t degree)  {
+
+    // Open the file for writing
+    std::ofstream output_file(path, std::ios::binary);
+    if (!output_file.is_open()) {
+        throw std::runtime_error("Unable to open file: " + path);
+    }
+
+    // Write the num rows (first 4 bytes, i.e., an uint32_t)
+    uint32_t num_rows = (uint32_t) dataset_size;
+    output_file.write(reinterpret_cast<char*>(&num_rows), sizeof(uint32_t));
+
+    // Write the num cols (first 4 bytes, i.e., an uint32_t)
+    uint32_t num_cols = (uint32_t) degree;
+    output_file.write(reinterpret_cast<char*>(&num_cols), sizeof(uint32_t));
+
+    // Write all the vectors to file
+    output_file.write(reinterpret_cast<char*>(graph), dataset_size * degree * sizeof(index_t));
+
+    // Close the file
+    output_file.close();
+    return;
+}
 
 
 }; // namespace swarm

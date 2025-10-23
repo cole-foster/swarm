@@ -39,7 +39,7 @@ void Dataset::load(std::string dataset_name, std::string path) {
     distance_type_ = "L2";
     dataset_size_ = 1'000'000;
     dimension_ = 100;
-    read_dataset_i8bin(path, data_, dataset_size_, dimension_);
+    load_dataset_i8bin(path, data_, dataset_size_, dimension_);
   } else {
     throw std::runtime_error("Unknown dataset_name specified: " + dataset_name_);
   }

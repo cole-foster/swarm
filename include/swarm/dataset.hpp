@@ -47,7 +47,7 @@ class Dataset {
   void load(std::string dataset_name, std::string path);
 
   // print information on the dataset
-  void print_info() const {
+  inline void print_info() const {
     printf("Dataset Information\n");
     printf(" * dataset: %s\n", dataset_name_.c_str());
     printf(" * dimension: %u\n", (uint)dimension_);
@@ -55,7 +55,7 @@ class Dataset {
   }
 
   // compute distance between two elements in the dataset
-  float compute_distance(index_t index1, index_t index2) const {
+  inline float compute_distance(index_t index1, index_t index2) const {
     if (!space_) 
       throw std::runtime_error("No space defined!\n");
     if (index1 >= dataset_size_ || index2 >= dataset_size_)
@@ -63,7 +63,7 @@ class Dataset {
     return dist_func_(get_data_by_index(index1), get_data_by_index(index2), dist_func_param_);
   }
 
-  std::vector<data_t> get_index_data(index_t index) const {
+  inline std::vector<data_t> get_index_data(index_t index) const {
     if (!data_) 
       throw std::runtime_error("No dataset defined!\n");
     if (index >= dataset_size_)
@@ -74,8 +74,8 @@ class Dataset {
     return vec;
   }
 
-  size_t get_dataset_size() const  { return dataset_size_; }
-  size_t get_dimension() const { return dimension_; }
+  inline size_t get_dataset_size() const  { return dataset_size_; }
+  inline size_t get_dimension() const { return dimension_; }
 
  private:
   data_t* data_{nullptr};   // owning view of the dataset
@@ -91,7 +91,7 @@ class Dataset {
   void init_distance();
 
   
-  data_t* get_data_by_index(index_t index) const { 
+  inline data_t* get_data_by_index(index_t index) const { 
     return (data_ + index * dimension_); 
   }
 

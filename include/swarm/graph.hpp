@@ -19,11 +19,12 @@ namespace swarm {
 class Graph {
  public:
   Graph(const Dataset* dataset);
+  Graph(const Dataset* dataset, size_t degree);
   Graph(const Dataset* dataset, std::string graph_name, std::string path);
   ~Graph() { clear(); };
 
   // clear all data
-  void clear() {
+  inline void clear() {
     if (graph_) {
       delete[] graph_;
       graph_ = nullptr;
@@ -34,11 +35,12 @@ class Graph {
 
   // load a specific type of graph from file
   void load(std::string graph_name, std::string path);
+  void save(std::string path);
 
   // initialize a graph, may be modified
   void init_graph(size_t degree);
   void set_neighbors(index_t index, const std::vector<index_t>& neighbors);
-  const std::vector<index_t> get_neighbors(index_t index, const std::vector<index_t>& neighbors) const;
+  std::vector<index_t> get_neighbors(index_t index) const;
 
  private:
   const Dataset* dataset_{nullptr}; // non-owning view, cannot change dataset
