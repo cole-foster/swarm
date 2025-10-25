@@ -93,5 +93,10 @@ std::vector<data_t> Dataset::get_index_data(index_t index) const {
   return vec;
 }
 
+const data_t* Dataset::get_index_data_ptr(index_t index) const {
+  if (!data_) throw std::runtime_error("No dataset defined!\n");
+  if (index >= dataset_size_) throw std::runtime_error("Element of requested data out of bounds\n");
+  return get_data_by_index(index);
+}
 
 }  // namespace swarm

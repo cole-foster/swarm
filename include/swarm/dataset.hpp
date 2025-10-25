@@ -58,6 +58,7 @@ class Dataset {
 
   // getters
   std::vector<data_t> get_index_data(index_t index) const;
+  const data_t* get_index_data_ptr(index_t index) const;
   inline size_t get_dataset_size() const { return dataset_size_; }
   inline size_t get_dimension() const { return dimension_; }
 

@@ -8,29 +8,35 @@
 ///
 ///
 
-#include <queue>
-
 #include "common.hpp"
 #include "dataset.hpp"
 #include "graph.hpp"
 #include "list.hpp"
 
+
+#include <queue>
+
+
+/*
+
+  To DO:
+  - move it all to the .cpp file
+  - worker thread functions cannot be class member functions
+
+*/
+
+
 namespace swarm {
 
-// this will hold the data/info for each thread running a search
-// this data remains consistent across queries.
-// struct BeamSearchHelper {
-//   TagArray* set;
-// }
 
+/// BeamSearch
+/// Only one instance may exist at a time
+///
 class BeamSearch {
  public:
   BeamSearch() = delete;  // needs to have a dataset/graph defined
   BeamSearch(const Dataset* dataset, const Graph* graph);
   ~BeamSearch();
-
-  // void spawn_threads();
-  // void kill_threads();
 
   // set search-time parameters
   inline void set_params(size_t k, size_t beam_width, size_t max_steps = 10000) {
@@ -41,13 +47,19 @@ class BeamSearch {
     if (visited_list_) visited_list_->renew();
   }
 
-  // search for a single query
+  // search functions
   void search(const data_t* query, std::vector<pair_t>& results);  // float& latency
+  void search_sequential(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results); 
+  void search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results);
 
- private:
+  // multithreading
+  void spawn_threads(size_t num_threads);
+  void kill_threads();
 
   // beam search function
-  void beam_search_(const data_t* query, std::priority_queue<pair_t>& results); 
+  std::priority_queue<pair_t> beam_search_(const data_t* query, TagArray& visited_list); 
+
+ private:
 
   // compute distances
   inline float compute_distance_(index_t index1, index_t index2) const {
@@ -80,6 +92,10 @@ class BeamSearch {
   size_t max_steps_{1000};
   std::vector<index_t> start_nodes_{};
   TagArray* visited_list_{nullptr};
+
+  // threads
+  size_t num_threads_ = 1;
+
 };  // class BeamSearch
 
 };  // namespace swarm

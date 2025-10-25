@@ -16,6 +16,9 @@ void load_gt(const std::string& filename, int& read_k,
 
 int main(int argc, char** argv) {
 
+    uint num_threads = 1;
+    if (argc > 1) num_threads = (uint) std::atoi(argv[1]);
+
     // this will be the input
     std::string dataset_name = "MSSPACEV1M";
     std::string dataset_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/spacev1b_base.i8bin.crop_nb_1000000";
@@ -54,20 +57,25 @@ int main(int argc, char** argv) {
 
     printf("Beam Width, Latency (ms), Recall@%u\n", k);
     BeamSearch searcher(&dataset, &graph);
+    searcher.spawn_threads(num_threads);
     std::vector<size_t> vec_bw = {1, 1, 2, 4, 8, 16, 32, 64, 128};
     for (auto beam_width : vec_bw) {
         searcher.set_params(k, beam_width);
 
-        // loop
+        // prepare query
         std::vector<std::vector<pair_t>> vec_res(testset_size);
-        auto tstart = std::chrono::high_resolution_clock::now();
+        std::vector<const data_t*> vec_queries(testset_size);
         for (size_t q = 0; q < testset_size; q++) {
-            data_t* query_ptr = queries + q*dimension;
-            searcher.search(query_ptr, vec_res[q]);
+            vec_queries[q] = queries + q*dimension;
         }
+
+        // loop
+        auto tstart = std::chrono::high_resolution_clock::now();
+        searcher.search(vec_queries, vec_res);
         auto tend = std::chrono::high_resolution_clock::now();
         double total_time = std::chrono::duration_cast<std::chrono::duration<double>>(tend - tstart).count();
         double ave_latency = total_time / (double) testset_size;
+        double throughput = (double) testset_size / total_time;
 
         // measure recall@k
         double recall = 0;
@@ -85,10 +93,9 @@ int main(int argc, char** argv) {
             }
         }
         recall /= (double) (testset_size * k);
-        printf("%u, %.4f, %.4f\n", (uint) beam_width, ave_latency*1000, recall);
+        printf("%u, %.2f, %.4f, %.4f\n", (uint) beam_width, throughput, ave_latency*1000, recall);
     }
-
-
+    searcher.kill_threads();
 
     delete[] queries;
     return 0;
@@ -141,4 +148,6 @@ void load_gt(const std::string& filename, int& read_k, std::vector<std::vector<u
         }
     }
 
-    inpu
+    input_file.close();
+    return;
+}
