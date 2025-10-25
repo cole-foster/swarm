@@ -60,16 +60,16 @@ TEST_CASE("Distance computations: L2 (squared) and IP (1 - inner product)") {
   // L2 squared distance between v0=[1,2,3] and v1=[4.5,5.5,6.5]
   // diff = [3.5, 3.5, 3.5] -> sumsq = 3 * 12.25 = 36.75
   Dataset ds_l2(src, n, dim, "L2");
-  float d01_l2 = ds_l2.compute_distance(0, 1);
-  float d10_l2 = ds_l2.compute_distance(1, 0);
+  float d01_l2 = ds_l2.compute_distance((index_t) 0, (index_t) 1);
+  float d10_l2 = ds_l2.compute_distance((index_t) 1, (index_t) 0);
   CHECK(d01_l2 == doctest::Approx(36.75f));
   CHECK(d10_l2 == doctest::Approx(36.75f));
 
   // IP distance defined as 1 - inner_product
   // dot = 1*4.5 + 2*5.5 + 3*6.5 = 35.0 -> dist = 1 - 35 = -34
   Dataset ds_ip(src, n, dim, "IP");
-  float d01_ip = ds_ip.compute_distance(0, 1);
-  float d10_ip = ds_ip.compute_distance(1, 0);
+  float d01_ip = ds_ip.compute_distance((index_t) 0, (index_t) 1);
+  float d10_ip = ds_ip.compute_distance((index_t) 1, (index_t) 0);
   CHECK(d01_ip == doctest::Approx(-34.0f));
   CHECK(d10_ip == doctest::Approx(-34.0f));
 }

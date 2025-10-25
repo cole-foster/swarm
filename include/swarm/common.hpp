@@ -11,11 +11,15 @@
 #include <cstdint>
 #include <stdexcept>
 #include <limits>
+#include <utility>
+#include <cassert>
+
 
 namespace swarm {
-    using uint = uint32_t;
     using index_t = uint32_t;
     using data_t = float;
+    using tag_t = uint16_t;
+    using pair_t = std::pair<float,index_t>;
 
     const index_t INVALID_INDEX = std::numeric_limits<index_t>::max();
 

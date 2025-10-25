@@ -4,34 +4,26 @@
 #include <string>
 #include <vector>
 
+// Cole Foster
+// written with help of GPT-5
+
 #include "dataset.hpp"
 #include "doctest.h"
 #include "graph.hpp"
 
 using namespace swarm;
 
-static Dataset make_small_dataset(size_t n, size_t dim) {
-  std::vector<data_t> buf(n * dim);
-  for (size_t i = 0; i < n; ++i) {
-    for (size_t d = 0; d < dim; ++d) {
-      buf[i * dim + d] = static_cast<data_t>(i + d);
-    }
-  }
-  return Dataset(buf.data(), n, dim, std::string("L2"));
-}
 
 TEST_CASE("Graph default constructor and destruction") {
-  auto ds = make_small_dataset(3, 4);
   {
-    Graph g(&ds);
+    Graph g;
     // clear() should be safe when destructor runs
   }
   CHECK(true);
 }
 
 TEST_CASE("Graph init with degree and set/get neighbors") {
-  auto ds = make_small_dataset(5, 2);
-  Graph g(&ds, 3);
+  Graph g(6, 3); // N=6, d=3
 
   // set neighbors for node 0
   std::vector<index_t> neigh = {1, 2, 3};
@@ -45,8 +37,7 @@ TEST_CASE("Graph init with degree and set/get neighbors") {
 }
 
 TEST_CASE("set_neighbors truncates to degree when overflow") {
-  auto ds = make_small_dataset(10, 2);
-  Graph g(&ds, 2);  // degree 2
+  Graph g(9, 2);  // N=5, d=2
 
   std::vector<index_t> many = {5, 6, 7, 8};
   g.set_neighbors(4, many);
@@ -58,25 +49,23 @@ TEST_CASE("set_neighbors truncates to degree when overflow") {
 }
 
 TEST_CASE("get_neighbors returns only valid entries") {
-  auto ds = make_small_dataset(10, 2);
-  Graph g(&ds, 4);  // degree 4
+  Graph g(10, 4);  // degree 4
 
   // Only set two neighbors
   std::vector<index_t> two = {2, 3};
   g.set_neighbors(7, two);
 
   auto got = g.get_neighbors(7);
-  // Only the two valid ones should be returned (others are INVALID_INDEX)
+  // Only the two valid ones should be returned
   CHECK(got.size() == 2);
   CHECK(got[0] == 2);
   CHECK(got[1] == 3);
 }
 
 TEST_CASE("save and load graph roundtrip") {
-  auto ds = make_small_dataset(6, 3);
 
   // Build and populate graph
-  Graph g(&ds, 3);
+  Graph g(6, 3);
   g.set_neighbors(0, {1, 2, 3});
   g.set_neighbors(1, {0, 2, 3});
 
@@ -85,7 +74,7 @@ TEST_CASE("save and load graph roundtrip") {
   g.save(path);
 
   // Load
-  Graph g2(&ds, std::string(""), path);  // empty graph_name means raw file per graph.cpp
+  Graph g2(std::string(""), path);  // empty graph_name means raw file per graph.cpp
 
   auto n0 = g2.get_neighbors(0);
   auto n1 = g2.get_neighbors(1);

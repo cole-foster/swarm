@@ -21,8 +21,8 @@ void load_dataset_i8bin(std::string path, data_t*& data, size_t& dataset_size, s
 
 
 // functions for loading graphs
-void load_graph(std::string path, index_t*& graph, size_t& dataset_size, size_t& degree);
-void save_graph(std::string path, index_t*& graph, size_t dataset_size, size_t degree);
+void load_graph_fixed_degree(std::string path, index_t*& graph, size_t& dataset_size, size_t& degree);
+void save_graph_fixed_degree(std::string path, index_t*& graph, size_t dataset_size, size_t degree);
 
 
 

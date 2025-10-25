@@ -9,18 +9,16 @@
 ///
 
 #include "common.hpp"
-#include "dataset.hpp"
 
-
+#include <vector>
 
 namespace swarm {
 
-// Graph is tied to the dataset
 class Graph {
  public:
-  Graph(const Dataset* dataset);
-  Graph(const Dataset* dataset, size_t degree);
-  Graph(const Dataset* dataset, std::string graph_name, std::string path);
+  Graph() {};
+  Graph(size_t dataset_size, size_t max_degree);
+  Graph(std::string graph_name, std::string path);
   ~Graph() { clear(); };
 
   // clear all data
@@ -29,7 +27,9 @@ class Graph {
       delete[] graph_;
       graph_ = nullptr;
     }
-    degree_ = 0;
+    dataset_size_ = 0;
+    max_degree_ = 0;
+    graph_stride_ = 0;
     graph_name_ = "";
   }
 
@@ -38,16 +38,20 @@ class Graph {
   void save(std::string path);
 
   // initialize a graph, may be modified
-  void init_graph(size_t degree);
+  void init_graph(size_t dataset_size, size_t degree);
   void set_neighbors(index_t index, const std::vector<index_t>& neighbors);
   std::vector<index_t> get_neighbors(index_t index) const;
+  index_t* get_neighbors(index_t index, index_t& num_neighbors) const;
+
+  // get/set
+  size_t get_dataset_size() const { return dataset_size_; }
+  size_t get_degree() const { return max_degree_; }
 
  private:
-  const Dataset* dataset_{nullptr}; // non-owning view, cannot change dataset
-  const size_t dataset_size_{0}; 
-
   index_t* graph_{nullptr}; // owning view of the graph
-  size_t degree_{0};
+  size_t dataset_size_{0}; 
+  size_t max_degree_{0};
+  size_t graph_stride_{0};
   std::string graph_name_{""};
 }; // class Graph
 

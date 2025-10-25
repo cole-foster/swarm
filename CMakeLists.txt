@@ -24,7 +24,6 @@ target_include_directories(swarm_example PRIVATE
 
 # Optionally enable tests (requires doctest header in tests/)
 option(SWARM_ENABLE_TESTS "Build and run unit tests" OFF)
-
 if(SWARM_ENABLE_TESTS)
 	include(CTest)
 	enable_testing()

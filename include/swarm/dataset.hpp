@@ -7,8 +7,6 @@
 ///
 ///@copyright Copyright (c) 2025
 
-#include <cstring>
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -23,9 +21,7 @@ class Dataset {
   Dataset() {};
   Dataset(std::string dataset_name, std::string path) { load(dataset_name, path); }
   Dataset(data_t* data, size_t dataset_size, size_t dimension, std::string distance_type);
-  ~Dataset() {
-    clear();
-  }
+  ~Dataset() { clear(); }
 
   // clear all data
   void clear() {
@@ -33,7 +29,7 @@ class Dataset {
       delete[] data_;
       data_ = nullptr;
     }
-    if (space_)  {
+    if (space_) {
       delete space_;
       space_ = nullptr;
     }
@@ -54,31 +50,19 @@ class Dataset {
     printf(" * dataset_size: %u\n", (uint)dataset_size_);
   }
 
-  // compute distance between two elements in the dataset
-  inline float compute_distance(index_t index1, index_t index2) const {
-    if (!space_) 
-      throw std::runtime_error("No space defined!\n");
-    if (index1 >= dataset_size_ || index2 >= dataset_size_)
-      throw std::runtime_error("Elements of requested distance out of bounds\n");
-    return dist_func_(get_data_by_index(index1), get_data_by_index(index2), dist_func_param_);
-  }
+  // compute distances
+  float compute_distance(index_t index1, index_t index2) const;
+  float compute_distance(index_t index1, const data_t* index2_ptr) const;
+  float compute_distance(const data_t* index1_ptr, index_t index2) const;
+  float compute_distance(const data_t* index1_ptr, const data_t* index2_ptr) const;
 
-  inline std::vector<data_t> get_index_data(index_t index) const {
-    if (!data_) 
-      throw std::runtime_error("No dataset defined!\n");
-    if (index >= dataset_size_)
-      throw std::runtime_error("Element of requested data out of bounds\n");
-    data_t* ptr = get_data_by_index(index);
-    std::vector<data_t> vec(dimension_);
-    std::memcpy(vec.data(), ptr, dimension_ * sizeof(data_t));
-    return vec;
-  }
-
-  inline size_t get_dataset_size() const  { return dataset_size_; }
+  // getters
+  std::vector<data_t> get_index_data(index_t index) const;
+  inline size_t get_dataset_size() const { return dataset_size_; }
   inline size_t get_dimension() const { return dimension_; }
 
  private:
-  data_t* data_{nullptr};   // owning view of the dataset
+  data_t* data_{nullptr};  // owning view of the dataset
   size_t dataset_size_{0};
   size_t dimension_{0};
   std::string dataset_name_{""};
@@ -90,10 +74,7 @@ class Dataset {
   void* dist_func_param_{nullptr};
   void init_distance();
 
-  
-  inline data_t* get_data_by_index(index_t index) const { 
-    return (data_ + index * dimension_); 
-  }
+  inline data_t* get_data_by_index(index_t index) const { return (data_ + index * dimension_); }
 
 };  // class Dataset
 };  // namespace swarm

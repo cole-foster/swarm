@@ -8,17 +8,17 @@
 ///
 
 #include "dataset.hpp"
+#include "utils.hpp"
 
 #include <cstring>
+#include <memory>
 
-#include "utils.hpp"
 
 namespace swarm {
 
 // Constructor, for copying the dataset
-Dataset::Dataset(data_t* data, size_t dataset_size, size_t dimension, std::string distance_type): 
-  dataset_size_(dataset_size), dimension_(dimension), distance_type_(distance_type) 
-{
+Dataset::Dataset(data_t* data, size_t dataset_size, size_t dimension, std::string distance_type)
+    : dataset_size_(dataset_size), dimension_(dimension), distance_type_(distance_type) {
   dataset_name_ = "given";
   try {
     data_ = new data_t[dataset_size_ * dimension_];
@@ -61,5 +61,37 @@ void Dataset::init_distance() {
     throw std::runtime_error("error on mismatch of datasize");
   }
 }
+
+// between members of the dataset
+float Dataset::compute_distance(index_t index1, index_t index2) const {
+  assert(space_);
+  assert(index1 < dataset_size_);
+  assert(index2 < dataset_size_);
+  return dist_func_(get_data_by_index(index1), get_data_by_index(index2), dist_func_param_);
+}
+float Dataset::compute_distance(index_t index1, const data_t* index2_ptr) const {
+  assert(space_);
+  assert(index1 < dataset_size_);
+  return dist_func_(get_data_by_index(index1), index2_ptr, dist_func_param_);
+}
+float Dataset::compute_distance(const data_t* index1_ptr, index_t index2) const {
+  assert(space_);
+  assert(index2 < dataset_size_);
+  return dist_func_(index1_ptr, get_data_by_index(index2), dist_func_param_);
+}
+float Dataset::compute_distance(const data_t* index1_ptr, const data_t* index2_ptr) const {
+  assert(space_);
+  return dist_func_(index1_ptr, index2_ptr, dist_func_param_);
+}
+
+std::vector<data_t> Dataset::get_index_data(index_t index) const {
+  if (!data_) throw std::runtime_error("No dataset defined!\n");
+  if (index >= dataset_size_) throw std::runtime_error("Element of requested data out of bounds\n");
+  data_t* ptr = get_data_by_index(index);
+  std::vector<data_t> vec(dimension_);
+  std::memcpy(vec.data(), ptr, dimension_ * sizeof(data_t));
+  return vec;
+}
+
 
 }  // namespace swarm

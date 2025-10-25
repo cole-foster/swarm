@@ -8,20 +8,17 @@
 ///
 
 #include "graph.hpp"
-
 #include "utils.hpp"
+
+#include <cstring>
 
 namespace swarm {
 
-Graph::Graph(const Dataset* dataset) : dataset_(dataset), dataset_size_(dataset->get_dataset_size()) {};
-
-
-Graph::Graph(const Dataset* dataset, size_t degree) : dataset_(dataset), dataset_size_(dataset->get_dataset_size()) {
-  init_graph(degree);
+Graph::Graph(size_t dataset_size, size_t max_degree) {
+  init_graph(dataset_size, max_degree);
 };
 
-Graph::Graph(const Dataset* dataset, std::string graph_name, std::string path)
-    : dataset_(dataset), dataset_size_(dataset->get_dataset_size()) {
+Graph::Graph(std::string graph_name, std::string path) {
   load(graph_name, path);
 };
 
@@ -31,8 +28,8 @@ void Graph::load(std::string graph_name, std::string path) {
 
   graph_name_ = graph_name;
   if (graph_name_ == "") {
-    size_t dataset_size = dataset_size_;
-    load_graph(path, graph_, dataset_size, degree_);
+    load_graph_fixed_degree(path, graph_, dataset_size_, graph_stride_);
+    max_degree_ = graph_stride_ - 1;
   } else {
     throw std::runtime_error("Unknown graph_name specified: " + graph_name_);
   }
@@ -40,43 +37,48 @@ void Graph::load(std::string graph_name, std::string path) {
 
 // save the graph to file
 void Graph::save(std::string path) {
-  save_graph(path, graph_, dataset_size_, degree_);
+  save_graph_fixed_degree(path, graph_, dataset_size_, graph_stride_);
 }
 
 // Initialize the graph 
-void Graph::init_graph(size_t degree) {
+void Graph::init_graph(size_t dataset_size, size_t max_degree) {
   clear();
-  degree_ = degree;
+  dataset_size_ = dataset_size;
+  max_degree_ = max_degree;
+  graph_stride_ = max_degree_ + 1;
   graph_name_ = "init";
 
   // initialize the graph in memory
   try {
-    graph_ = new index_t[dataset_size_ * degree_];
+    graph_ = new index_t[dataset_size_ * graph_stride_];
   } catch (const std::bad_alloc& e) {
-    throw std::runtime_error("Allocation failed, num_bytes = " +
-                             std::to_string(dataset_size_ * degree_ * sizeof(index_t)));
+    throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(dataset_size_ * graph_stride_ * sizeof(index_t)));
   }
 
   // set all values to INVALID_INDEX
-  memset(graph_, INVALID_INDEX, dataset_size_ * degree_ * sizeof(index_t));
+  memset(graph_, INVALID_INDEX, dataset_size_ * graph_stride_ * sizeof(index_t));
 }
 
 // set the neighbors in the graph
 void Graph::set_neighbors(index_t index, const std::vector<index_t>& neighbors) {
-  if (!graph_) throw std::runtime_error("No graph defined!\n");
-  if (index >= dataset_size_) throw std::runtime_error("Element is out of bounds!\n");
+  assert(graph_);
+  assert(index < dataset_size_);
 
-  // clear the neighbors first
-  index_t* index_ptr = graph_ + index * degree_;
-  memset(index_ptr, INVALID_INDEX, degree_ * sizeof(index_t));
+  // set number of links
+  index_t num_neighbors = (index_t) neighbors.size();
+  if (num_neighbors > max_degree_) num_neighbors = max_degree_;
+  graph_[index*graph_stride_] = num_neighbors;
 
-  // add each neighbor, checking
-  for (size_t i = 0; i < neighbors.size(); i++) {
-    if (i >= degree_) break;
+  // validate the neighbors are valid
+#ifndef NDEBUG
+  for (size_t i = 0; i < num_neighbors; i++) {
     index_t neighbor = neighbors[i];
     if (neighbor >= dataset_size_) throw std::runtime_error("Neighbor is out of bounds!\n");
-    index_ptr[i] = neighbor;
   }
+#endif
+
+  // copy the neighbors
+  memcpy((graph_ + index*graph_stride_ + 1), neighbors.data(), num_neighbors*sizeof(index_t));
   return;
 }
 
@@ -86,14 +88,16 @@ std::vector<index_t> Graph::get_neighbors(index_t index) const {
   if (index >= dataset_size_) throw std::runtime_error("Element is out of bounds!\n");
 
   // copy the neighbors from graph to vector
-  std::vector<index_t> neighbors;
-  index_t* index_ptr = graph_ + index * degree_;
-  for (size_t i = 0; i < degree_; i++) {
-    index_t neighbor = index_ptr[i];
-    if (neighbor == INVALID_INDEX) break;
-    neighbors.push_back(neighbor);
-  }
+  index_t num_neighbors;
+  index_t* neighbors_ptr = get_neighbors(index, num_neighbors);
+  std::vector<index_t> neighbors(num_neighbors);
+  memcpy(neighbors.data(), neighbors_ptr, num_neighbors*sizeof(index_t));
   return neighbors;
+}
+
+index_t* Graph::get_neighbors(index_t index, index_t& num_neighbors) const {
+  num_neighbors = *(graph_ + index*graph_stride_);
+  return graph_ + index*graph_stride_ + 1;
 }
 
 }  // namespace swarm
