@@ -17,13 +17,17 @@ namespace swarm {
 class TagArray {
  public:
   TagArray(size_t dataset_size) {
-    tag = 1;
     dataset_size_ = dataset_size;
     array = new tag_t[dataset_size_];
-    memset(array, 0, sizeof(tag_t) * dataset_size_);  // clean initial state at 0
+    renew();
   }
 
   ~TagArray() { delete[] array; }
+
+  inline void renew() {
+    tag = 1;
+    memset(array, 0, sizeof(tag_t) * dataset_size_);  // clean initial state at 0
+  }
 
   // insert the item to the set
   inline bool insert(index_t index) {

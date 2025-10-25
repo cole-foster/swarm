@@ -32,7 +32,7 @@ void load_dataset_i8bin(std::string path, data_t*& data, size_t& dataset_size, s
     uint32_t num_rows;
     input_file.read(reinterpret_cast<char*>(&num_rows), sizeof(uint32_t));
     dataset_size = (size_t) num_rows;
-    if (dataset_size != expected_dataset_size) {
+    if (expected_dataset_size > 0 && dataset_size != expected_dataset_size) {
         throw std::runtime_error("dataset_size different than expected: " + std::to_string(dataset_size));
     }
 
@@ -40,7 +40,7 @@ void load_dataset_i8bin(std::string path, data_t*& data, size_t& dataset_size, s
     uint32_t num_cols;
     input_file.read(reinterpret_cast<char*>(&num_cols), sizeof(uint32_t));
     dimension = (size_t) num_cols;
-    if (dimension != expected_dimension) {
+    if (expected_dimension > 0 && dimension != expected_dimension) {
         throw std::runtime_error("dimension different than expected: " + std::to_string(dimension));
     }
 

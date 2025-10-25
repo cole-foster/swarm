@@ -37,6 +37,7 @@ void Graph::load(std::string graph_name, std::string path) {
 
 // save the graph to file
 void Graph::save(std::string path) {
+  printf("Saving graph to: %s\n", path.c_str());
   save_graph_fixed_degree(path, graph_, dataset_size_, graph_stride_);
 }
 

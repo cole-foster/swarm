@@ -15,6 +15,8 @@ add_executable(swarm_example
 	scripts/main.cpp
 	src/dataset.cpp
 	src/utils.cpp
+	src/beam-search.cpp
+	src/graph.cpp
 )
 
 # Make headers in include/swarm/ available as "#include \"dataset.hpp\""

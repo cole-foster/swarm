@@ -38,13 +38,14 @@ class BeamSearch {
     beam_width_ = beam_width;
     if (beam_width_ < k_) beam_width_ = k;
     max_steps_ = max_steps;
+    if (visited_list_) visited_list_->renew();
   }
 
   // search for a single query
   void search(const data_t* query, std::vector<pair_t>& results);  // float& latency
 
  private:
- 
+
   // beam search function
   void beam_search_(const data_t* query, std::priority_queue<pair_t>& results); 
 
