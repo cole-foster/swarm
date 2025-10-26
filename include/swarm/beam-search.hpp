@@ -44,7 +44,8 @@ class BeamSearch {
     beam_width_ = beam_width;
     if (beam_width_ < k_) beam_width_ = k;
     max_steps_ = max_steps;
-    if (visited_list_) visited_list_->renew();
+    if (visited_list_) 
+      visited_list_->renew();
   }
 
   // search functions

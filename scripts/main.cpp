@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
     testset_size = 1000;
     size_t k = 1;
 
-    printf("Beam Width, Latency (ms), Recall@%u\n", k);
+    printf("Beam Width, Total Time (s), Throughput, Recall@%u\n", k);
     BeamSearch searcher(&dataset, &graph);
     searcher.spawn_threads(num_threads);
     std::vector<size_t> vec_bw = {1, 1, 2, 4, 8, 16, 32, 64, 128};
@@ -74,7 +74,6 @@ int main(int argc, char** argv) {
         searcher.search(vec_queries, vec_res);
         auto tend = std::chrono::high_resolution_clock::now();
         double total_time = std::chrono::duration_cast<std::chrono::duration<double>>(tend - tstart).count();
-        double ave_latency = total_time / (double) testset_size;
         double throughput = (double) testset_size / total_time;
 
         // measure recall@k
@@ -93,7 +92,7 @@ int main(int argc, char** argv) {
             }
         }
         recall /= (double) (testset_size * k);
-        printf("%u, %.2f, %.4f, %.4f\n", (uint) beam_width, throughput, ave_latency*1000, recall);
+        printf("%u, %.2f, %.4f, %.4f\n", (uint) beam_width, total_time, throughput, recall);
     }
     searcher.kill_threads();
 

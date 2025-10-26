@@ -156,11 +156,6 @@ struct BeamSearchContext {
 namespace {
 std::vector<pthread_t> threads_{};
 std::vector<BeamSearchContext> thread_info_{};
-pthread_mutex_t thread_mutex_{};
-pthread_cond_t thread_cv_{};
-bool flag_stop_threads_{true};
-bool flag_search_{false};
-int threads_remaining_{0};
 
 // consistent across the batches
 BeamSearch* searcher_{nullptr};
@@ -174,90 +169,62 @@ std::vector<std::vector<pair_t>>* results_{};
 void* thread_main(void* arg) {
   BeamSearchContext& ctx = *reinterpret_cast<BeamSearchContext*>(arg);
 
-  // continuous loop --> this should be run every time we call search() for a batch
-  while (true) {
-
-    // the thread needs to idle until queries are given
-    pthread_mutex_lock(&thread_mutex_);             // mutex --> one thread at a time
-    while (!flag_search_ && !flag_stop_threads_) {  // guard against spurious wakeups
-      pthread_cond_wait(&thread_cv_, &thread_mutex_);
-    }
-
-    // exit if stop triggered
-    if (flag_stop_threads_) {
-      flag_search_ = false;
-      pthread_mutex_unlock(&thread_mutex_);
-      return nullptr;
-    }
-    threads_remaining_++;
-    pthread_mutex_unlock(&thread_mutex_);
-
-    // now, search over the queries
-    uint q = query_counter_.fetch_add(1);
-    while (q < num_queries_) {
-      auto candidates = searcher_->beam_search_((*queries_)[q], *ctx.visited_list);
-      queue_to_vec(candidates, (*results_)[q]);
-      q = query_counter_.fetch_add(1);
-    }
-
-    // change flag_search_ so threads wait on next iteration
-    pthread_mutex_lock(&thread_mutex_);
-    threads_remaining_--;
-    if (threads_remaining_ == 0) {
-      flag_search_ = false;  // only one thread needs to do this
-      pthread_cond_signal(&thread_cv_);
-    }
-    pthread_mutex_unlock(&thread_mutex_);
+  // search over the queries
+  uint q = query_counter_.fetch_add(1);
+  while (q < num_queries_) {
+    auto candidates = searcher_->beam_search_((*queries_)[q], *ctx.visited_list);
+    queue_to_vec(candidates, (*results_)[q]);
+    q = query_counter_.fetch_add(1);
   }
 
   return nullptr;
 }
 
 void BeamSearch::search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results) {
-  if (threads_.empty()) {
+  if (thread_info_.empty()) {
     printf("No threads initialized, running sequential searches\n");
     search_sequential(queries, results);
     return;
   }
 
   // initialize structures
-  pthread_mutex_lock(&thread_mutex_);
   num_queries_ = queries.size();
   queries_ = &queries;
   query_counter_.store(0);
   results.resize(num_queries_);
   results_ = &results;
-  threads_remaining_ = 0;               //
-  flag_search_ = true;                  // signal to search
-  pthread_cond_broadcast(&thread_cv_);  // wake all threads
-  pthread_mutex_unlock(&thread_mutex_);
 
-  // this thread waits until done
-  pthread_mutex_lock(&thread_mutex_);
-  while (flag_search_) {
-    pthread_cond_wait(&thread_cv_, &thread_mutex_);
+  // launching the threads
+  cpu_set_t cpu_set;
+  CPU_ZERO(&cpu_set);
+  CPU_SET(0, &cpu_set);
+  threads_.resize(num_threads_);
+  for (size_t tid = 0; tid < num_threads_; tid++) {
+    if (pthread_create(&threads_[tid], NULL, &thread_main, &thread_info_[tid]) != 0)
+      throw std::runtime_error("issue creating p_thread #" + std::to_string(tid));
+    // size_t cid = tid;
+    size_t cid = (tid % 2) * (MAX_CORES / 2) + (tid / 2);  // distribute threads among the numa nodes
+    CPU_ZERO(&cpu_set);
+    CPU_SET(cid, &cpu_set);
+    if (pthread_setaffinity_np(threads_[tid], sizeof(cpu_set_t), &cpu_set) != 0)
+      throw std::runtime_error("issue pinning p_thread #" + std::to_string(tid) + "to core #" + std::to_string(cid));
   }
-  pthread_mutex_unlock(&thread_mutex_);
+
+  // done: when the threads join
+  for (size_t tid = 0; tid < num_threads_; tid++) {
+    pthread_join(threads_[tid], NULL);
+  }
 
   return;
 }
 
 // spawn a set of threads, initializing for search
 void BeamSearch::spawn_threads(size_t num_threads) {
-  if (!threads_.empty()) return;
-
   if (num_threads > MAX_CORES) {
     printf("Only running up to %u threads, sorry\n", MAX_CORES);
     num_threads = MAX_CORES;
   }
   num_threads_ = num_threads;
-  flag_stop_threads_ = false;
-  flag_search_ = false;
-
-  // for pinning threads to cores
-  cpu_set_t cpu_set;
-  CPU_ZERO(&cpu_set);
-  CPU_SET(0, &cpu_set);
 
   // setting the static vars for threads to access
   searcher_ = (this);
@@ -268,45 +235,16 @@ void BeamSearch::spawn_threads(size_t num_threads) {
   for (size_t tid = 0; tid < num_threads_; tid++) {
     thread_info_.emplace_back(dataset_size_);
   }
-
-  // initialize threads' shared mutex and conditional variables
-  if (pthread_mutex_init(&thread_mutex_, NULL) != 0) throw std::runtime_error("issue initializing mutex");
-  if (pthread_cond_init(&thread_cv_, NULL) != 0) throw std::runtime_error("issue initializing conditional_variable");
-
-  // launching the threads
-  threads_.clear();
   threads_.resize(num_threads_);
-  for (size_t tid = 0; tid < num_threads_; tid++) {
-    if (pthread_create(&threads_[tid], NULL, &thread_main, &thread_info_[tid]) != 0)
-      throw std::runtime_error("issue creating p_thread #" + std::to_string(tid));
-    CPU_ZERO(&cpu_set);
-    CPU_SET(tid, &cpu_set);
-    if (pthread_setaffinity_np(threads_[tid], sizeof(cpu_set_t), &cpu_set) != 0)
-      throw std::runtime_error("issue pinning p_thread #" + std::to_string(tid));
-  }
+
   return;
 }
 
 // kill the threads and all objects
 void BeamSearch::kill_threads() {
-  if (threads_.empty()) return;
-
-  // signal all threads to wake & stop
-  pthread_mutex_lock(&thread_mutex_);
-  flag_stop_threads_ = true;
-  flag_search_ = false;
-  threads_remaining_ = 0;
-  pthread_cond_broadcast(&thread_cv_);  // wake all threads
-  pthread_mutex_unlock(&thread_mutex_);
-
-  // cleanup
-  for (size_t tid = 0; tid < num_threads_; tid++) {
-    pthread_join(threads_[tid], NULL);
-  }
+  if (threads_.empty() && thread_info_.empty()) return;
   threads_.clear();
   thread_info_.clear();
-  pthread_mutex_destroy(&thread_mutex_);
-  pthread_cond_destroy(&thread_cv_);
   searcher_ = nullptr;
 }
 
