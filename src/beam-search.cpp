@@ -37,6 +37,20 @@ BeamSearch::~BeamSearch() {
   kill_threads();
 }
 
+void BeamSearch::set_params(size_t k, size_t beam_width, size_t max_steps = 10000) {
+  k_ = k;
+  beam_width_ = beam_width;
+  if (beam_width_ < k_) beam_width_ = k;
+  max_steps_ = max_steps;
+
+  // renew the visited list to avoid reset during query-time
+  if (visited_list_) 
+    visited_list_->renew();
+  for (size_t i = 0; i < thread_info_.size(); i++) {
+    thread_info_[i].visited_list->renew();
+  }
+}
+
 // convert queue to vec, reversing order
 void queue_to_vec(std::priority_queue<pair_t>& queue, std::vector<pair_t>& vec) {
   int sz = (int)queue.size();

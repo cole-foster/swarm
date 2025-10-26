@@ -39,14 +39,7 @@ class BeamSearch {
   ~BeamSearch();
 
   // set search-time parameters
-  inline void set_params(size_t k, size_t beam_width, size_t max_steps = 10000) {
-    k_ = k;
-    beam_width_ = beam_width;
-    if (beam_width_ < k_) beam_width_ = k;
-    max_steps_ = max_steps;
-    if (visited_list_) 
-      visited_list_->renew();
-  }
+  inline void set_params(size_t k, size_t beam_width, size_t max_steps = 10000);
 
   // search functions
   void search(const data_t* query, std::vector<pair_t>& results);  // float& latency
