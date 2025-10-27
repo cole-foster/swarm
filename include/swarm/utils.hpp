@@ -11,19 +11,32 @@
 #include "common.hpp"
 #include <cstddef>
 #include <string>
+#include <queue>
+#include <vector>
 
 
 namespace swarm {
 
+// helper functions
+template <typename T>
+void queue_to_vec(std::priority_queue<T>& queue, std::vector<T>& vec) {
+  int sz = (int)queue.size();
+  vec.resize(sz);
+  int it = sz - 1;
+  while (!queue.empty()) {
+    vec[it] = queue.top();
+    queue.pop();
+    it--;
+  }
+  return;
+}
 
 // functions for loading datasets
 void load_dataset_i8bin(std::string path, data_t*& data, size_t& dataset_size, size_t& dimension);
 
-
 // functions for loading graphs
 void load_graph_fixed_degree(std::string path, index_t*& graph, size_t& dataset_size, size_t& degree);
 void save_graph_fixed_degree(std::string path, index_t*& graph, size_t dataset_size, size_t degree);
-
 
 
 

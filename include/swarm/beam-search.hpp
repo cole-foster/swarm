@@ -8,30 +8,91 @@
 ///
 ///
 
+#include <pthread.h>
+
+#include <atomic>
+#include <queue>
+
 #include "common.hpp"
 #include "dataset.hpp"
 #include "graph.hpp"
 #include "list.hpp"
 
-
-#include <queue>
-
-
-/*
-
-  To DO:
-  - move it all to the .cpp file
-  - worker thread functions cannot be class member functions
-
-*/
-
-
 namespace swarm {
 
+// declare the three classes for references
+struct BeamSearchContext;
+struct BeamSearchThreadPool;
+class BeamSearch;
 
+// MARK: Context
+// Per-thread struct to hold data, persistent across searches
+struct BeamSearchContext {
+  const BeamSearch* searcher_{nullptr};
+  BeamSearchThreadPool* thread_pool_{nullptr};
+  TagArray* visited_list{nullptr};
+
+  BeamSearchContext() = delete;
+  BeamSearchContext(const BeamSearch* searcher, BeamSearchThreadPool* thread_pool);
+
+  // Delete to prevent copying the list, but the constructors need to be moveable (for vector .reserve())
+  BeamSearchContext(const BeamSearchContext&) = delete;
+  BeamSearchContext& operator=(const BeamSearchContext&) = delete;
+  BeamSearchContext(BeamSearchContext&& other) noexcept
+      : searcher_(other.searcher_), thread_pool_(other.thread_pool_), visited_list(other.visited_list) {
+    other.searcher_ = nullptr;
+    other.thread_pool_ = nullptr;
+    other.visited_list = nullptr;
+  }
+  BeamSearchContext& operator=(BeamSearchContext&& other) noexcept {
+    if (this != &other) {
+      if (visited_list) delete visited_list;
+      searcher_ = other.searcher_;
+      thread_pool_ = other.thread_pool_;
+      visited_list = other.visited_list;
+      other.searcher_ = nullptr;
+      other.thread_pool_ = nullptr;
+      other.visited_list = nullptr;
+    }
+    return *this;
+  }
+  ~BeamSearchContext() {
+    if (visited_list) delete visited_list;
+  }
+};
+
+
+// MARK: Pool
+// Thread pool, each thread can handle a beam search for a query (in parallel)
+struct BeamSearchThreadPool {
+  const BeamSearch* searcher_{nullptr};  // non-owning, cannot be changed
+
+  BeamSearchThreadPool() = delete;
+  BeamSearchThreadPool(const BeamSearch* searcher, size_t num_threads);
+  ~BeamSearchThreadPool();
+  void renew();
+
+  // worker function signature for pthread entry points
+  using worker_fn_t = void* (*)(void*);
+  void search(const std::vector<const data_t*>& queries, worker_fn_t worker_fn,
+              std::vector<std::vector<pair_t>>& results);
+
+  // the threads, and their context
+  size_t num_threads_{0};
+  std::vector<pthread_t> threads_{};
+  std::vector<BeamSearchContext> thread_info_{};
+
+  // data, to be accessed by threads
+  uint num_queries_{0};
+  std::atomic<uint> query_counter_{0};
+  const std::vector<const data_t*>* queries_{};
+  std::vector<std::vector<pair_t>>* results_{};
+  std::vector<float>* latencies_{};
+};  // struct BeamSearchThreadPool
+
+
+// MARK: Beam Search
 /// BeamSearch
-/// Only one instance may exist at a time
-///
 class BeamSearch {
  public:
   BeamSearch() = delete;  // needs to have a dataset/graph defined
@@ -39,11 +100,11 @@ class BeamSearch {
   ~BeamSearch();
 
   // set search-time parameters
-  inline void set_params(size_t k, size_t beam_width, size_t max_steps = 10000);
+  void set_params(size_t k, size_t beam_width, size_t max_steps = 10000);
 
   // search functions
   void search(const data_t* query, std::vector<pair_t>& results);  // float& latency
-  void search_sequential(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results); 
+  void search_sequential(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results);
   void search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results);
 
   // multithreading
@@ -51,10 +112,12 @@ class BeamSearch {
   void kill_threads();
 
   // beam search function
-  std::priority_queue<pair_t> beam_search_(const data_t* query, TagArray& visited_list); 
+  std::priority_queue<pair_t> beam_search_(const data_t* query, TagArray& visited_list) const;
+
+  // access
+  size_t get_dataset_size() const { return dataset_size_; }
 
  private:
-
   // compute distances
   inline float compute_distance_(index_t index1, index_t index2) const {
     return dataset_->compute_distance(index1, index2);
@@ -89,7 +152,12 @@ class BeamSearch {
 
   // threads
   size_t num_threads_ = 1;
+  BeamSearchThreadPool* thread_pool_{nullptr};
 
 };  // class BeamSearch
+
+
+// declaring the thread function
+void* thread_main(void* arg);
 
 };  // namespace swarm

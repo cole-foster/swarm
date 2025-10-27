@@ -35,7 +35,8 @@ add_test(NAME test_list COMMAND test_list)
 
 add_executable(test_beam_search
     test_beam_search.cpp
-    ${CMAKE_SOURCE_DIR}/src/beam-search.cpp
+    ${CMAKE_SOURCE_DIR}/src/BeamSearch/beam-search-core.cpp
+    ${CMAKE_SOURCE_DIR}/src/BeamSearch/beam-search-pool.cpp
     ${CMAKE_SOURCE_DIR}/src/dataset.cpp
     ${CMAKE_SOURCE_DIR}/src/graph.cpp
     ${CMAKE_SOURCE_DIR}/src/utils.cpp

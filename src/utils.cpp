@@ -11,9 +11,9 @@
 #include "utils.hpp"
 
 #include <fstream>
-#include <vector>
 
 namespace swarm {
+    
 
 // MARK: LOAD DATASET
 // load a dataset file in i8bin format

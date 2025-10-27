@@ -8,12 +8,16 @@
 ///@copyright Copyright (c) 2025
 ///
 
+#include "common.hpp"
+
+#include <atomic>
 #include <cstring>
 
-#include "common.hpp"
 
 namespace swarm {
 
+///@brief A set based on a tag array
+///
 class TagArray {
  public:
   TagArray(size_t dataset_size) {
@@ -31,7 +35,7 @@ class TagArray {
 
   // insert the item to the set
   inline bool insert(index_t index) {
-    if (index >= dataset_size_) throw std::runtime_error("OOB request on tag array");
+    assert(index < dataset_size_);
     if (array[index] == tag) {
       return false;  // already present; no insertion occurred
     } else {
@@ -44,8 +48,7 @@ class TagArray {
   inline void reset() {
     tag++;
     if (tag == 0) {
-      memset(array, 0, sizeof(tag_t) * dataset_size_);
-      tag++;
+      renew();
     }
   }
 
@@ -53,6 +56,51 @@ class TagArray {
   tag_t tag;
   tag_t* array;
   size_t dataset_size_;
-};
+}; // class TagArray
+
+
+///@brief A thread-safe set using atomic operations, using tag array
+///
+class TagArrayShared {
+ public:
+  TagArrayShared(size_t dataset_size) {
+    dataset_size_ = dataset_size;
+    array = new std::atomic<tag_t> [dataset_size_];
+    renew();
+  }
+
+  ~TagArrayShared() { delete[] array; }
+
+  inline void renew() {
+    tag = 1;
+    for (size_t i = 0; i < dataset_size_; i++) {
+      array[i].store(0, std::memory_order_relaxed);
+    }
+  }
+
+  // insert the item to the set
+  inline bool insert(index_t index) {
+    assert(index < dataset_size_);
+    if (array[index].load(std::memory_order_seq_cst) == tag) { // change to memory_order_relaxed?
+      return false;  // already present; no insertion occurred
+    } else {
+      array[index].store(tag, std::memory_order_seq_cst); // change to memory_order_relaxed?
+      return true;  // newly inserted
+    }
+  }
+
+  // memset wipe the array once overflow occurs. uint16_t --> after 65,536 queries
+  inline void reset() {
+    tag++;
+    if (tag == 0) {
+      renew();
+    }
+  }
+
+ private:
+  tag_t tag;
+  std::atomic<tag_t>* array;
+  size_t dataset_size_;
+}; // class TagArrayShared
 
 };  // namespace swarm

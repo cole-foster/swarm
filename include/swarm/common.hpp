@@ -21,6 +21,7 @@ namespace swarm {
     using data_t = float;
     using tag_t = uint16_t;
     using pair_t = std::pair<float,index_t>;
+    using worker_fn_t = void*(*)(void*); // function for threads
 
     const index_t INVALID_INDEX = std::numeric_limits<index_t>::max();
 

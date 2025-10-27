@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
     size_t dimension = 0;
     {
         load_dataset_i8bin(queries_path, queries, testset_size, dimension);
-        printf(" * T=%u\n", testset_size);
+        printf(" * T=%u\n", (uint) testset_size);
     }
 
     // load the gt
@@ -55,7 +55,7 @@ int main(int argc, char** argv) {
     testset_size = 1000;
     size_t k = 1;
 
-    printf("Beam Width, Total Time (s), Throughput, Recall@%u\n", k);
+    printf("Beam Width, Total Time (s), Throughput, Recall@%u\n", (uint) k);
     BeamSearch searcher(&dataset, &graph);
     searcher.spawn_threads(num_threads);
     std::vector<size_t> vec_bw = {1, 1, 2, 4, 8, 16, 32, 64, 128};
@@ -119,8 +119,7 @@ void load_gt(const std::string& filename, int& read_k, std::vector<std::vector<u
     input_file.seekg(0, std::ios::end);
     size_t file_size = input_file.tellg();
     input_file.seekg(2 * sizeof(int), std::ios::beg);  // Go back to just after the dimension
-    size_t ideal_file_size =
-        (size_t)read_queries * (size_t)read_k * (sizeof(float) + sizeof(int));  // both index + distance
+    size_t ideal_file_size =(size_t)read_queries * (size_t)read_k * (sizeof(float) + sizeof(int));  // index + distance
     if (file_size - 2 * sizeof(int) != ideal_file_size) {
         throw std::runtime_error("Incorrect num vectors / filesize");
     }
@@ -130,19 +129,19 @@ void load_gt(const std::string& filename, int& read_k, std::vector<std::vector<u
     distances.resize(read_queries, std::vector<float>(read_k));
 
     // Read all the vectors
-    std::vector<int> temp_vec_int(read_k);
-    for (int i = 0; i < read_queries; ++i) {
-        input_file.read(reinterpret_cast<char*>(temp_vec_int.data()), read_k * sizeof(int));
-        for (size_t d = 0; d < read_k; d++) {
+    std::vector<uint32_t> temp_vec_int(read_k);
+    for (uint32_t i = 0; i < (uint32_t) read_queries; ++i) {
+        input_file.read(reinterpret_cast<char*>(temp_vec_int.data()), read_k * sizeof(uint32_t));
+        for (size_t d = 0; d < (size_t) read_k; d++) {
             neighbors[i][d] = (uint32_t)(temp_vec_int[d]);
         }
     }
 
     // Read all the vectors
     std::vector<float> temp_vec_float(read_k);
-    for (int i = 0; i < read_queries; ++i) {
+    for (int i = 0; i < (int) read_queries; ++i) {
         input_file.read(reinterpret_cast<char*>(temp_vec_float.data()), read_k * sizeof(float));
-        for (size_t d = 0; d < read_k; d++) {
+        for (size_t d = 0; d < (size_t) read_k; d++) {
             distances[i][d] = (float)(temp_vec_float[d]);
         }
     }
