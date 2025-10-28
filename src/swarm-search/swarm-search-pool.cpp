@@ -17,20 +17,27 @@ namespace swarm {
 
 // Define BeamSearchContext constructor after BeamSearch is complete
 SwarmSearchContext::SwarmSearchContext(const SwarmSearch* searcher, SwarmSearchThreadPool* thread_pool,
-                                       size_t thread_id, size_t team_id, TagArrayShared* shared_list,
-                                       pthread_mutex_t* mutex, pthread_barrier_t* barrier, std::atomic<uint>* query_id,
-                                       std::priority_queue<pair_t>* queue)
-    : searcher_(searcher),
-      thread_pool_(thread_pool),
-      thread_id_(thread_id),
-      team_id_(team_id),
-      shared_list_(shared_list),
-      mutex_(mutex),
-      barrier_(barrier),
-      query_id_(query_id),
-      queue_(queue) {
+                                       size_t thread_id, size_t team_id)
+    : searcher_(searcher), thread_pool_(thread_pool), thread_id_(thread_id), team_id_(team_id) {
   visited_list_ = new TagArray(searcher->get_dataset_size());
 }
+
+// Define BeamSearchContext constructor after BeamSearch is complete
+// SwarmSearchContext::SwarmSearchContext(const SwarmSearch* searcher, SwarmSearchThreadPool* thread_pool,
+//                                        size_t thread_id, size_t team_id, TagArrayShared* shared_list,
+//                                        pthread_mutex_t* mutex, pthread_barrier_t* barrier, std::atomic<uint>*
+//                                        query_id, std::priority_queue<pair_t>* queue)
+//     : searcher_(searcher),
+//       thread_pool_(thread_pool),
+//       thread_id_(thread_id),
+//       team_id_(team_id),
+//       shared_list_(shared_list),
+//       mutex_(mutex),
+//       barrier_(barrier),
+//       query_id_(query_id),
+//       queue_(queue) {
+//   visited_list_ = new TagArray(searcher->get_dataset_size());
+// }
 
 // MARK: POOL
 
@@ -49,12 +56,14 @@ SwarmSearchThreadPool::SwarmSearchThreadPool(const SwarmSearch* searcher, size_t
   team_list_.resize(num_teams_);
   // team_query_id_ already an array
   team_queue_.resize(num_teams_);
+  // team_completion_counter_ already an array
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
     pthread_mutex_init(&team_mutex_[team_id], NULL);
     pthread_barrier_init(&team_barrier_[team_id], NULL, num_threads_per_team);
     team_list_[team_id] = new TagArrayShared(dataset_size);
-    team_query_id_[team_id].store(team_id); // INITIALIZE QUERY ID BY TEAM ID
+    team_query_id_[team_id].store(team_id);  // INITIALIZE QUERY ID BY TEAM ID
     while (!team_queue_[team_id].empty()) team_queue_[team_id].pop();
+    team_completion_counter_[team_id].store(0);
   }
 
   // create the context for each worker
@@ -62,13 +71,11 @@ SwarmSearchThreadPool::SwarmSearchThreadPool(const SwarmSearch* searcher, size_t
   thread_info_.reserve(num_threads_);
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
     for (size_t thread_id = 0; thread_id < num_threads_per_team_; thread_id++) {
-      thread_info_.emplace_back(searcher_, (this), thread_id, team_id, team_list_[team_id], &team_mutex_[team_id],
-                                &team_barrier_[team_id], &team_query_id_[team_id], &team_queue_[team_id]);
+      thread_info_.emplace_back(searcher_, (this), thread_id, team_id);
     }
   }
   threads_.resize(num_threads_);
 }
-
 
 SwarmSearchThreadPool::~SwarmSearchThreadPool() {
   // delete the thread vars
@@ -86,6 +93,7 @@ SwarmSearchThreadPool::~SwarmSearchThreadPool() {
   team_list_.clear();
   // team_query_id_
   searcher_ = nullptr;
+  // team_completion_counter_
 }
 
 // renew the lists to ensure no reset during batch query

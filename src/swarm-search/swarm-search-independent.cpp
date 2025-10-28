@@ -26,37 +26,62 @@ void SwarmSearch::search_independent(const std::vector<const data_t*>& queries, 
 
 // main fn the threads continuously run
 void* thread_main_independent(void* arg) {
+
+  // init thread context
   SwarmSearchContext& ctx = *reinterpret_cast<SwarmSearchContext*>(arg);
+  const size_t thread_id = ctx.thread_id_;
+  const size_t team_id = ctx.team_id_;
+  TagArray& visited_list = *ctx.visited_list_;
+
+  // init pool context
   SwarmSearchThreadPool& pool = *ctx.thread_pool_;
+  std::atomic<uint>& query_id = pool.team_query_id_[team_id];
+  pthread_mutex_t* mutex = &pool.team_mutex_[team_id];
+  pthread_barrier_t* barrier = &pool.team_barrier_[team_id];
+  TagArrayShared& team_list = *pool.team_list_[team_id];
+  std::priority_queue<pair_t>& team_queue = pool.team_queue_[team_id];
+  std::atomic<uint>& completion_counter = pool.team_completion_counter_[team_id];
+  uint completed_to_terminate_{0};
+
+  // init search context
   const SwarmSearch& searcher = *ctx.searcher_;
   const size_t k = searcher.get_k();
-  const std::vector<index_t>* start_nodes = searcher.get_start_nodes(ctx.thread_id_);
+  const std::vector<index_t>& start_nodes = *searcher.get_start_nodes(ctx.thread_id_);
 
-  // search over the queries
-  uint q = ctx.query_id_->load(std::memory_order_seq_cst); // INITIALIZE QUERY ID BY TEAM ID
+  // initialize search
+  if (thread_id == 0) {
+      query_id.store(pool.query_counter_.fetch_add(1)); // increment the global counter, pass value to other threads on team
+      team_list.reset();                        // initializes shared list for next iter
+      completion_counter.store(0);
+    }
+  pthread_barrier_wait(barrier);
+  
+  // Batch search over the queries
+  uint q = query_id.load(std::memory_order_relaxed);
   while (q < pool.num_queries_) {
 
     // perform the search over the graph
-    auto candidates = searcher.beam_search_independent_((*pool.queries_)[q], *start_nodes, *ctx.visited_list_);
+    auto candidates = searcher.beam_search_independent_((*pool.queries_)[q], start_nodes, visited_list);
 
     // merge the queues
-    pthread_mutex_lock(ctx.mutex_); // lock
-    merge_queues(*ctx.queue_, candidates, k);
-    pthread_mutex_unlock(ctx.mutex_); // unlock
+    pthread_mutex_lock(mutex); // lock
+    merge_queues(team_queue, candidates, k);
+    pthread_mutex_unlock(mutex); // unlock
 
     // wait until queue is finished updating from all threads
-    pthread_barrier_wait(ctx.barrier_);
+    pthread_barrier_wait(barrier);
 
     // team leader saves result and increments thread
-    if (ctx.thread_id_ == 0) {
-      queue_to_vec(*ctx.queue_, (*pool.results_)[q]);
-      ctx.query_id_->store(pool.query_counter_.fetch_add(1)); // increment the global counter, pass value to other threads on team
-      ctx.shared_list_->reset();                              // initializes shared list for next iter
+    if (thread_id == 0) {
+      queue_to_vec(team_queue, (*pool.results_)[q]);
+      query_id.store(pool.query_counter_.fetch_add(1)); // increment the global counter, pass value to other threads on team
+      team_list.reset();                        // initializes shared list for next iter
+      completion_counter.store(0);
     }
 
     // all threads wait until done
-    pthread_barrier_wait(ctx.barrier_);
-    q = ctx.query_id_->load(std::memory_order_seq_cst);
+    pthread_barrier_wait(barrier);
+    q = query_id.load(std::memory_order_relaxed);
   }
 
   return nullptr;

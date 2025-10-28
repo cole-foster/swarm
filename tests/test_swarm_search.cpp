@@ -51,7 +51,7 @@ TEST_CASE("SwarmSearchContext move semantics and lifetime") {
   SwarmSearch search(&ds, &gr);
   SwarmSearchThreadPool pool(&search, /*threads_per_team*/ 1, /*teams*/ 1);
 
-  SwarmSearchContext a(&search, &pool, /*tid*/ 0, /*team*/ 0, &shared, &mtx, &bar, &qid, &pq);
+  SwarmSearchContext a(&search, &pool, /*tid*/ 0, /*team*/ 0);
   SwarmSearchContext b = std::move(a);
   // moved-from should be null; moved-to should have visited_list_
   CHECK(b.visited_list_ != nullptr);

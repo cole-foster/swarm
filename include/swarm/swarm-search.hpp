@@ -36,16 +36,7 @@ struct SwarmSearchContext {
   size_t team_id_{0};
   TagArray* visited_list_{nullptr};  // owning
 
-  // shared team variables
-  TagArrayShared* shared_list_{nullptr};  // non-owning
-  pthread_mutex_t* mutex_{nullptr};
-  pthread_barrier_t* barrier_{nullptr};
-  std::atomic<uint>* query_id_{nullptr};
-  std::priority_queue<pair_t>* queue_{nullptr};
-
-  SwarmSearchContext(const SwarmSearch* searcher, SwarmSearchThreadPool* thread_pool, size_t thread_id, size_t team_id,
-                     TagArrayShared* shared_list, pthread_mutex_t* mutex, pthread_barrier_t* barrier,
-                     std::atomic<uint>* query_id, std::priority_queue<pair_t>* queue);
+  SwarmSearchContext(const SwarmSearch* searcher, SwarmSearchThreadPool* thread_pool, size_t thread_id, size_t team_id);
 
   // Delete to prevent copying the visited list, but the constructors need to be moveable, for vector reserve()
   SwarmSearchContext(const SwarmSearchContext&) = delete;
@@ -55,18 +46,12 @@ struct SwarmSearchContext {
         thread_pool_(other.thread_pool_),
         thread_id_(other.thread_id_),
         team_id_(other.team_id_),
-        visited_list_(other.visited_list_),
-        shared_list_(other.shared_list_),
-        mutex_(other.mutex_),
-        barrier_(other.barrier_) {
+        visited_list_(other.visited_list_) {
     other.searcher_ = nullptr;
     other.thread_pool_ = nullptr;
     other.thread_id_ = 0;
     other.team_id_ = 0;
     other.visited_list_ = nullptr;
-    other.shared_list_ = nullptr;
-    other.mutex_ = nullptr;
-    other.barrier_ = nullptr;
   }
   SwarmSearchContext& operator=(SwarmSearchContext&& other) noexcept {
     if (this != &other) {
@@ -76,17 +61,11 @@ struct SwarmSearchContext {
       thread_id_ = other.thread_id_;
       team_id_ = other.team_id_;
       visited_list_ = other.visited_list_;
-      shared_list_ = other.shared_list_;
-      mutex_ = other.mutex_;
-      barrier_ = other.barrier_;
       other.searcher_ = nullptr;
       other.thread_pool_ = nullptr;
       other.thread_id_ = 0;
       other.team_id_ = 0;
       other.visited_list_ = nullptr;
-      other.shared_list_ = nullptr;
-      other.mutex_ = nullptr;
-      other.barrier_ = nullptr;
     }
     return *this;
   }
@@ -94,6 +73,7 @@ struct SwarmSearchContext {
     if (visited_list_) delete visited_list_;
   }
 };  // struct SwarmSearchContext
+
 
 // MARK: POOL
 // Thread pool, each thread can handle a beam search for a query (in parallel)
@@ -121,8 +101,9 @@ struct SwarmSearchThreadPool {
   std::vector<pthread_mutex_t> team_mutex_{};
   std::vector<pthread_barrier_t> team_barrier_{};
   std::vector<TagArrayShared*> team_list_{};
-  std::atomic<uint> team_query_id_[MAX_CORES]; 
+  std::atomic<uint> team_query_id_[MAX_CORES];
   std::vector<std::priority_queue<pair_t>> team_queue_{};
+  std::atomic<uint> team_completion_counter_[MAX_CORES];
 
   // query data
   uint num_queries_{0};
@@ -132,6 +113,7 @@ struct SwarmSearchThreadPool {
   std::vector<float>* latencies_{};
 
 };  // struct SwarmSearchThreadPool
+
 
 // MARK: SWARM SEARCH
 /// SwarmSearch
@@ -157,7 +139,8 @@ class SwarmSearch {
   void kill_threads();
 
   // beam search function (done per worker)
-  std::priority_queue<pair_t> beam_search_independent_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list) const;
+  std::priority_queue<pair_t> beam_search_independent_(const data_t* query, const std::vector<index_t>& start_nodes,
+                                                       TagArray& visited_list) const;
   // std::priority_queue<pair_t> beam_search_list_explored_(const data_t* query, TagArray& visited_list,
   //                                                        TagArrayShared& list_shared) const;
   // std::priority_queue<pair_t> beam_search_list_beam_(const data_t* query, TagArray& visited_list,

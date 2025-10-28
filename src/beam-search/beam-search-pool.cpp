@@ -72,8 +72,8 @@ void BeamSearchThreadPool::search(const std::vector<const data_t*>& queries, wor
   for (size_t tid = 0; tid < num_threads_; tid++) {
     if (pthread_create(&threads_[tid], NULL, worker_fn, &thread_info_[tid]) != 0)
       throw std::runtime_error("issue creating p_thread #" + std::to_string(tid));
-    size_t cid = tid;
-    // size_t cid = (tid % 2) * (MAX_CORES / 2) + (tid / 2);  // distribute threads among the numa nodes
+    // size_t cid = tid;
+    size_t cid = (tid % 2) * (MAX_CORES / 2) + (tid / 2);  // distribute threads among the numa nodes
     CPU_ZERO(&cpu_set);
     CPU_SET(cid, &cpu_set);
     if (pthread_setaffinity_np(threads_[tid], sizeof(cpu_set_t), &cpu_set) != 0)
