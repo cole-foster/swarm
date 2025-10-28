@@ -7,8 +7,24 @@
 ///
 ///@copyright Copyright (c) 2025
 
+#include <string>
 
 namespace swarm {
+
+enum struct DistanceType {
+  L2,
+  IP
+}; // enum struct DistanceType
+inline std::string to_string(DistanceType color) {
+  switch (color) {
+    case DistanceType::L2:
+      return "L2";
+    case DistanceType::IP:
+      return "IP";
+    default:
+      return "unknown";
+  }
+}
 
 /*
 |=======================================================================================================================

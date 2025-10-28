@@ -11,7 +11,7 @@ using namespace swarm;
 TEST_CASE("BeamSearch ctor/dtor with minimal dataset and graph") {
   // Minimal dataset: 2 points, dim=1, L2 distance
   float raw[2] = {0.0f, 1.0f};
-  Dataset ds(raw, /*n=*/2, /*dim=*/1, /*distance=*/"L2");
+  Dataset ds(raw, /*n=*/2, /*dim=*/1, /*distance=*/DistanceType::L2);
 
   // Minimal graph: degree 1 per node, set simple neighbors
   Graph g(2, 1);
@@ -31,7 +31,7 @@ TEST_CASE("BeamSearch ctor/dtor with minimal dataset and graph") {
 TEST_CASE("Testing the spawn/kill thread functionality\n") {
     // Minimal dataset: 2 points, dim=1, L2 distance
     float raw[2] = {0.0f, 1.0f};
-    Dataset ds(raw, /*n=*/2, /*dim=*/1, /*distance=*/"L2");
+    Dataset ds(raw, /*n=*/2, /*dim=*/1, /*distance=*/DistanceType::L2);
 
     // Minimal graph: degree 1 per node, set simple neighbors
     Graph g(2, 1);
@@ -57,7 +57,7 @@ TEST_CASE("Testing search on small dataset and knn graph") {
   for (size_t i = 0; i < n * d; i++) {
     data[i] = static_cast<data_t>(rand()) / RAND_MAX;  // float from 0 to 1
   }
-  Dataset dataset(data.data(), n, d, "L2");
+  Dataset dataset(data.data(), n, d, DistanceType::L2);
 
   // create the knn graph on the dataset
   size_t k = 8;
@@ -93,8 +93,9 @@ TEST_CASE("Testing search on small dataset and knn graph") {
     for (index_t x = 0; x < 10; x++) {
       std::vector<data_t> x_ptr = dataset.get_index_data(x);
       std::vector<pair_t> res;
+      double latency;
 
-      searcher.search(x_ptr.data(), res);
+      searcher.search(x_ptr.data(), res, latency);
       printf(" x=%u --> %u, %.4f\n", x, res[0].second, res[0].first);
 
       // check that we found ourselves
@@ -114,9 +115,10 @@ TEST_CASE("Testing search on small dataset and knn graph") {
       queries[x] = dataset.get_index_data_ptr(x);
     }
     std::vector<std::vector<pair_t>> reses;
+    std::vector<double> lats;
 
     // batch query search
-    searcher.search(queries, reses);
+    searcher.search(queries, reses, lats);
 
     // validate correctness
     for (index_t x = 0; x < 20; x++) {
@@ -135,46 +137,48 @@ TEST_CASE("Testing search on small dataset and knn graph") {
 
     // setup the batch
     {
-        index_t st = 43;
-        index_t sz = 23;
-        std::vector<const data_t*> queries(sz);
-        for (index_t x = 0; x < sz; x++) {
-            index_t val = st + x;
-            queries[x] = dataset.get_index_data_ptr(val);
-        }
-        std::vector<std::vector<pair_t>> reses;
+      index_t st = 43;
+      index_t sz = 23;
+      std::vector<const data_t*> queries(sz);
+      for (index_t x = 0; x < sz; x++) {
+          index_t val = st + x;
+          queries[x] = dataset.get_index_data_ptr(val);
+      }
+      std::vector<std::vector<pair_t>> reses;
+      std::vector<double> lats;
 
-        // perform the batch search of the queries
-        searcher.search(queries, reses);
+      // batch query search
+      searcher.search(queries, reses, lats);
 
-        // validate correctness
-        for (index_t x = 0; x < sz; x++) {
-            index_t val = st + x;
-            CHECK(reses[x][0].second == val);
-        }
+      // validate correctness
+      for (index_t x = 0; x < sz; x++) {
+          index_t val = st + x;
+          CHECK(reses[x][0].second == val);
+      }
     }
     searcher.kill_threads();
 
     // do another batch
     searcher.spawn_threads(4);
     {
-        index_t st = 113;
-        index_t sz = 16;
-        std::vector<const data_t*> queries(sz);
-        for (index_t x = 0; x < sz; x++) {
-            index_t val = st + x;
-            queries[x] = dataset.get_index_data_ptr(val);
-        }
-        std::vector<std::vector<pair_t>> reses;
+      index_t st = 113;
+      index_t sz = 16;
+      std::vector<const data_t*> queries(sz);
+      for (index_t x = 0; x < sz; x++) {
+          index_t val = st + x;
+          queries[x] = dataset.get_index_data_ptr(val);
+      }
+      std::vector<std::vector<pair_t>> reses;
+      std::vector<double> lats;
 
-        // perform the batch search of the queries
-        searcher.search(queries, reses);
+      // batch query search
+      searcher.search(queries, reses, lats);
 
-        // validate correctness
-        for (index_t x = 0; x < sz; x++) {
-            index_t val = st + x;
-            CHECK(reses[x][0].second == val);
-        }
+      // validate correctness
+      for (index_t x = 0; x < sz; x++) {
+          index_t val = st + x;
+          CHECK(reses[x][0].second == val);
+      }
     }
 
     // kill the threads

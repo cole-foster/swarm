@@ -28,7 +28,7 @@ void Graph::load(std::string graph_name, std::string path) {
 
   graph_name_ = graph_name;
   if (graph_name_ == "") {
-    load_graph_fixed_degree(path, graph_, dataset_size_, graph_stride_);
+    utils::load_graph_fixed_degree(path, graph_, dataset_size_, graph_stride_);
     max_degree_ = graph_stride_ - 1;
   } else {
     throw std::runtime_error("Unknown graph_name specified: " + graph_name_);
@@ -38,7 +38,7 @@ void Graph::load(std::string graph_name, std::string path) {
 // save the graph to file
 void Graph::save(std::string path) {
   printf("Saving graph to: %s\n", path.c_str());
-  save_graph_fixed_degree(path, graph_, dataset_size_, graph_stride_);
+  utils::save_graph_fixed_degree(path, graph_, dataset_size_, graph_stride_);
 }
 
 // Initialize the graph 

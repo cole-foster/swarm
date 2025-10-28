@@ -11,8 +11,10 @@
 #include "utils.hpp"
 
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <ctime>
+
 
 namespace swarm {
 
@@ -42,27 +44,29 @@ void BeamSearch::set_params(size_t k, size_t beam_width, size_t max_steps) {
   max_steps_ = max_steps;
 
   // renew the visited list to avoid reset during query-time
-  if (visited_list_) 
-    visited_list_->renew();
-  if (thread_pool_)
-    thread_pool_->renew();
+  if (visited_list_) visited_list_->renew();
+  if (thread_pool_) thread_pool_->renew();
 }
 
 // MARK: SEARCH
 // process a single query
-void BeamSearch::search(const data_t* query, std::vector<pair_t>& results) {
+void BeamSearch::search(const data_t* query, std::vector<pair_t>& results, double& latency) {
+  auto tStart = std::chrono::high_resolution_clock::now();
   std::priority_queue<pair_t> candidates = beam_search_(query, *visited_list_);
-  queue_to_vec(candidates, results);
+  utils::queue_to_vec(candidates, results);
+  auto tEnd = std::chrono::high_resolution_clock::now();
+  latency = std::chrono::duration_cast<std::chrono::duration<double>>(tEnd - tStart).count();
   return;
 }
 
 // process a batch of queries
-void BeamSearch::search_sequential(const std::vector<const data_t*>& queries,
-                                   std::vector<std::vector<pair_t>>& results) {
+void BeamSearch::search_sequential(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
+                                   std::vector<double>& latencies) {
   size_t num_queries = queries.size();
   results.resize(num_queries);
+  latencies.resize(num_queries);
   for (size_t q = 0; q < num_queries; q++) {
-    BeamSearch::search(queries[q], results[q]);
+    BeamSearch::search(queries[q], results[q], latencies[q]);
   }
 }
 
@@ -121,6 +125,5 @@ std::priority_queue<pair_t> BeamSearch::beam_search_(const data_t* query_ptr, Ta
   while (top_candidates.size() > k_) top_candidates.pop();
   return top_candidates;
 }
-
 
 };  // namespace swarm

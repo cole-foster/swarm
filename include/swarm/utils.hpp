@@ -9,6 +9,8 @@
 ///
 
 #include "common.hpp"
+#include "queue.hpp"
+
 #include <cstddef>
 #include <string>
 #include <queue>
@@ -17,15 +19,27 @@
 
 namespace swarm {
 
+namespace utils {
+
 // helper functions
-template <typename T>
-inline void queue_to_vec(std::priority_queue<T>& queue, std::vector<T>& vec) {
+inline void queue_to_vec(std::priority_queue<pair_t>& queue, std::vector<pair_t>& vec) {
   int sz = (int)queue.size();
   vec.resize(sz);
   int it = sz - 1;
   while (!queue.empty()) {
     vec[it] = queue.top();
     queue.pop();
+    it--;
+  }
+  return;
+}
+inline void queue_to_vec(UniquePriorityQueue& queue, std::vector<pair_t>& vec) {
+  int sz = (int)queue.size();
+  vec.resize(sz);
+  int it = sz - 1;
+  while (!queue.empty()) {
+    vec[it] = queue.top();
+    queue.pop_fast();
     it--;
   }
   return;
@@ -43,17 +57,30 @@ inline void merge_queues(std::priority_queue<pair_t>& parent, std::priority_queu
   return;
 }
 
-// functions for loading datasets
+// merge two queues (child into parent)
+inline void merge_queues(UniquePriorityQueue& parent, std::priority_queue<pair_t>& child, size_t max_size) {
+  while (child.size() > 0){
+    if (parent.size() < max_size || child.top().first < parent.top().first) {
+      parent.push(child.top());
+      if (parent.size() > max_size) parent.pop();
+    }
+    child.pop();
+  }
+  return;
+}
+
+// functions for loading datasets/queries
 void load_dataset_i8bin(std::string path, data_t*& data, size_t& dataset_size, size_t& dimension);
 
 // functions for loading graphs
 void load_graph_fixed_degree(std::string path, index_t*& graph, size_t& dataset_size, size_t& degree);
 void save_graph_fixed_degree(std::string path, index_t*& graph, size_t dataset_size, size_t degree);
 
+// functions for loading the ground truth
+void load_groundtruth(const std::string& filename, size_t& k, std::vector<std::vector<uint32_t>>& neighbors,
+                      std::vector<std::vector<float>>& distances);
 
 
-
-
-
+}
 
 }; // namespace swarm

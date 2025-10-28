@@ -37,7 +37,7 @@ void* thread_main_visited(void* arg) {
   pthread_mutex_t* mutex = &pool.team_mutex_[team_id];
   pthread_barrier_t* barrier = &pool.team_barrier_[team_id];
   TagArrayShared& team_list = *pool.team_list_[team_id];
-  std::priority_queue<pair_t>& team_queue = pool.team_queue_[team_id];
+  UniquePriorityQueue& team_queue = pool.team_queue_[team_id];
   // std::atomic<uint>& completion_counter = pool.team_completion_counter_[team_id];
 
   // init search context
@@ -64,7 +64,7 @@ void* thread_main_visited(void* arg) {
 
     // merge the queues
     pthread_mutex_lock(mutex);  // lock
-    merge_queues(team_queue, candidates, k);
+    utils::merge_queues(team_queue, candidates, k);
     pthread_mutex_unlock(mutex);  // unlock
 
     // wait until queue is finished updating from all threads
@@ -73,7 +73,7 @@ void* thread_main_visited(void* arg) {
 
     // team leader saves result and increments thread
     if (thread_id == 0) {
-      queue_to_vec(team_queue, (*pool.results_)[q]);
+      utils::queue_to_vec(team_queue, (*pool.results_)[q]);
       (*pool.latencies_)[q] = std::chrono::duration_cast<std::chrono::duration<double>>(tEnd - tStart).count();
 
       query_id.store(

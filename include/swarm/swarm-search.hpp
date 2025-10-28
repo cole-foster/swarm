@@ -8,15 +8,15 @@
 ///
 ///
 
-#include <pthread.h>
-
-#include <atomic>
-#include <queue>
-
 #include "common.hpp"
 #include "dataset.hpp"
 #include "graph.hpp"
 #include "list.hpp"
+#include "queue.hpp"
+
+#include <atomic>
+#include <pthread.h>
+#include <queue>
 
 namespace swarm {
 
@@ -101,7 +101,7 @@ struct SwarmSearchThreadPool {
   std::vector<pthread_barrier_t> team_barrier_{};
   std::vector<TagArrayShared*> team_list_{};
   std::atomic<uint> team_query_id_[MAX_CORES];
-  std::vector<std::priority_queue<pair_t>> team_queue_{};
+  std::vector<UniquePriorityQueue> team_queue_{};
   std::atomic<uint> team_completion_counter_[MAX_CORES];
 
   // query data

@@ -24,6 +24,7 @@ namespace swarm {
     using worker_fn_t = void*(*)(void*); // function for threads
 
     const index_t INVALID_INDEX = std::numeric_limits<index_t>::max();
+    const float MAX_FLOAT = std::numeric_limits<float>::max();
 
 
     constexpr const uint MAX_CORES = 64;

@@ -22,6 +22,7 @@ endif()
 add_executable(beam_search
 	scripts/main-beam-search.cpp
 	src/dataset.cpp
+	src/eval.cpp
 	src/graph.cpp
 	src/utils.cpp
 	src/beam-search/beam-search.cpp
@@ -35,6 +36,7 @@ target_include_directories(beam_search PRIVATE
 add_executable(swarm_search
 	scripts/main-swarm-search.cpp
 	src/dataset.cpp
+	src/eval.cpp
 	src/graph.cpp
 	src/utils.cpp
 	src/swarm-search/swarm-search.cpp

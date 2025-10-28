@@ -15,12 +15,28 @@
 
 namespace swarm {
 
+enum struct DatasetName { None, Given, MSSPACEV1M, MSSPACEV10M };  // struct DatasetName
+inline std::string to_string(DatasetName color) {
+  switch (color) {
+    case DatasetName::None:
+      return "None";
+    case DatasetName::Given:
+      return "Given";
+    case DatasetName::MSSPACEV1M:
+      return "MSSPACEV1M";
+    case DatasetName::MSSPACEV10M:
+      return "MSSPACEV10M";
+    default:
+      return "Unknown";
+  }
+}
+
 // class to own the dataset pointer
 class Dataset {
  public:
   Dataset() {};
-  Dataset(std::string dataset_name, std::string path) { load(dataset_name, path); }
-  Dataset(data_t* data, size_t dataset_size, size_t dimension, std::string distance_type);
+  Dataset(DatasetName dataset_name, std::string path) { load(dataset_name, path); }
+  Dataset(data_t* data, size_t dataset_size, size_t dimension, DistanceType distance_type);
   ~Dataset() { clear(); }
 
   // clear all data
@@ -35,19 +51,20 @@ class Dataset {
     }
     dimension_ = 0;
     dataset_size_ = 0;
-    dataset_name_ = "";
-    distance_type_ = "";
+    dataset_name_ = DatasetName::None;
+    distance_type_ = DistanceType::L2;
   }
 
   // load a specific dataset from file
-  void load(std::string dataset_name, std::string path);
+  void load(DatasetName dataset_name, std::string path);
 
   // print information on the dataset
   inline void print_info() const {
     printf("Dataset Information\n");
-    printf(" * dataset: %s\n", dataset_name_.c_str());
+    printf(" * dataset: %s\n", to_string(dataset_name_).c_str());
     printf(" * dimension: %u\n", (uint)dimension_);
     printf(" * dataset_size: %u\n", (uint)dataset_size_);
+    printf(" * distance metric: %s\n", to_string(distance_type_).c_str());
   }
 
   // compute distances
@@ -60,14 +77,15 @@ class Dataset {
   std::vector<data_t> get_index_data(index_t index) const;
   const data_t* get_index_data_ptr(index_t index) const;
   inline size_t get_dataset_size() const { return dataset_size_; }
+  inline DatasetName get_dataset_name() const { return dataset_name_; }
   inline size_t get_dimension() const { return dimension_; }
 
  private:
   data_t* data_{nullptr};  // owning view of the dataset
   size_t dataset_size_{0};
   size_t dimension_{0};
-  std::string dataset_name_{""};
-  std::string distance_type_{""};
+  DatasetName dataset_name_{DatasetName::None};
+  DistanceType distance_type_{DistanceType::L2};
 
   // distance measure
   distances::SpaceInterface<float>* space_{nullptr};

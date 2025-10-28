@@ -11,6 +11,8 @@
 #include "beam-search.hpp"
 #include "utils.hpp"
 
+#include <chrono>
+
 namespace swarm {
 
 // MARK: Context
@@ -55,7 +57,7 @@ void BeamSearchThreadPool::renew() {
   }
 }
 
-void BeamSearchThreadPool::search(const std::vector<const data_t*>& queries, worker_fn_t worker_fn, std::vector<std::vector<pair_t>>& results) {
+void BeamSearchThreadPool::search(const std::vector<const data_t*>& queries, worker_fn_t worker_fn, std::vector<std::vector<pair_t>>& results, std::vector<double>& latencies) {
   
   // prepare
   num_queries_ = queries.size();
@@ -63,6 +65,8 @@ void BeamSearchThreadPool::search(const std::vector<const data_t*>& queries, wor
   query_counter_.store(0);
   results.resize(num_queries_);
   results_ = &results;
+  latencies.resize(num_queries_);
+  latencies_ = &latencies;
 
   // launching the threads
   cpu_set_t cpu_set;
@@ -108,15 +112,13 @@ void BeamSearch::kill_threads() {
 }
 
 // function for parallel searches, using the thread pool
-void BeamSearch::search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results) {
+void BeamSearch::search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results, std::vector<double>& latencies) {
   if (!thread_pool_) {
-    printf("No threads initialized, running sequential searches\n");
-    search_sequential(queries, results);
+    // printf("No threads initialized, running sequential searches\n");
+    search_sequential(queries, results, latencies);
     return;
   }
-
-  // search!
-  thread_pool_->search(queries, thread_main, results);
+  thread_pool_->search(queries, thread_main, results, latencies);
   return;
 }
 
@@ -126,12 +128,16 @@ void* thread_main(void* arg) {
   BeamSearchContext& ctx = *reinterpret_cast<BeamSearchContext*>(arg);
   BeamSearchThreadPool& pool = *ctx.thread_pool_;
   const BeamSearch& searcher = *ctx.searcher_;
+  std::chrono::time_point<std::chrono::high_resolution_clock> tStart, tEnd;
 
   // search over the queries
   uint q = pool.query_counter_.fetch_add(1, std::memory_order_seq_cst);
   while (q < pool.num_queries_) {
+    tStart = std::chrono::high_resolution_clock::now();
     auto candidates = searcher.beam_search_((*pool.queries_)[q], *ctx.visited_list_);
-    queue_to_vec(candidates, (*pool.results_)[q]);
+    utils::queue_to_vec(candidates, (*pool.results_)[q]);
+    tEnd = std::chrono::high_resolution_clock::now();
+    (*pool.latencies_)[q] = std::chrono::duration_cast<std::chrono::duration<double>>(tEnd - tStart).count();
     q = pool.query_counter_.fetch_add(1);
   }
 

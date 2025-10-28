@@ -74,7 +74,7 @@ struct BeamSearchThreadPool {
   // worker function signature for pthread entry points
   using worker_fn_t = void* (*)(void*);
   void search(const std::vector<const data_t*>& queries, worker_fn_t worker_fn,
-              std::vector<std::vector<pair_t>>& results);
+              std::vector<std::vector<pair_t>>& results, std::vector<double>& latencies);
 
   // the threads, and their context
   size_t num_threads_{0};
@@ -86,7 +86,7 @@ struct BeamSearchThreadPool {
   std::atomic<uint> query_counter_{0};
   const std::vector<const data_t*>* queries_{};
   std::vector<std::vector<pair_t>>* results_{};
-  std::vector<float>* latencies_{};
+  std::vector<double>* latencies_{};
 };  // struct BeamSearchThreadPool
 
 
@@ -102,9 +102,9 @@ class BeamSearch {
   void set_params(size_t k, size_t beam_width, size_t max_steps = 10000);
 
   // search functions
-  void search(const data_t* query, std::vector<pair_t>& results);  // float& latency
-  void search_sequential(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results);
-  void search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results);
+  void search(const data_t* query, std::vector<pair_t>& results, double& latency);
+  void search_sequential(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results, std::vector<double>& latencies);
+  void search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results, std::vector<double>& latencies);
 
   // multithreading
   void spawn_threads(size_t num_threads);

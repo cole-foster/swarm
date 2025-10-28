@@ -33,7 +33,7 @@ TEST_CASE("SwarmSearchContext move semantics and lifetime") {
   size_t degree;
   make_tiny_data(N, dim, data, graph, degree);
 
-  Dataset ds(data.data(), N, dim, "L2");
+  Dataset ds(data.data(), N, dim, DistanceType::L2);
   Graph gr(N, degree);
   for (size_t i = 0; i < N; i++) {
     gr.set_neighbors(i, graph[i]);
@@ -68,7 +68,7 @@ TEST_CASE("SwarmSearchThreadPool construct/renew/destroy") {
   size_t degree;
   make_tiny_data(N, dim, data, graph, degree);
 
-  Dataset ds(data.data(), N, dim, "L2");
+  Dataset ds(data.data(), N, dim, DistanceType::L2);
   Graph gr(N, degree);
   for (size_t i = 0; i < N; i++) {
     gr.set_neighbors(i, graph[i]);
@@ -88,7 +88,7 @@ TEST_CASE("SwarmSearch test threads spawn/kill") {
   size_t degree;
   make_tiny_data(N, dim, data, graph, degree);
 
-  Dataset ds(data.data(), N, dim, "L2");
+  Dataset ds(data.data(), N, dim, DistanceType::L2);
   Graph gr(N, degree);
   for (size_t i = 0; i < N; i++) {
     gr.set_neighbors(i, graph[i]);
@@ -117,7 +117,7 @@ TEST_CASE("Testing search on small dataset and knn graph") {
   for (size_t i = 0; i < n * d; i++) {
     data[i] = static_cast<data_t>(rand()) / RAND_MAX;  // float from 0 to 1
   }
-  Dataset dataset(data.data(), n, d, "L2");
+  Dataset dataset(data.data(), n, d, DistanceType::L2);
 
   // create the knn graph on the dataset
   size_t k = 8;
