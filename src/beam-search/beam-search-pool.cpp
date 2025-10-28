@@ -18,12 +18,13 @@ namespace swarm {
 // Define BeamSearchContext constructor after BeamSearch is complete
 inline BeamSearchContext::BeamSearchContext(const BeamSearch* searcher, BeamSearchThreadPool* thread_pool)
     : searcher_(searcher), thread_pool_(thread_pool) {
-  visited_list = new TagArray(searcher->get_dataset_size());
+  visited_list_ = new TagArray(searcher->get_dataset_size());
 }
 
 
 
 // MARK: Pool
+
 BeamSearchThreadPool::BeamSearchThreadPool(const BeamSearch* searcher, size_t num_threads) : searcher_(searcher) {
   // check that we have enough cores
   if (num_threads > MAX_CORES) {
@@ -50,7 +51,7 @@ BeamSearchThreadPool::~BeamSearchThreadPool() {
 
 void BeamSearchThreadPool::renew() {
   for (size_t tid = 0; tid < thread_info_.size(); tid++) {
-    thread_info_[tid].visited_list->renew();
+    thread_info_[tid].visited_list_->renew();
   }
 }
 
@@ -64,19 +65,19 @@ void BeamSearchThreadPool::search(const std::vector<const data_t*>& queries, wor
   results_ = &results;
 
   // launching the threads
-  // cpu_set_t cpu_set;
-  // CPU_ZERO(&cpu_set);
-  // CPU_SET(0, &cpu_set);
+  cpu_set_t cpu_set;
+  CPU_ZERO(&cpu_set);
+  CPU_SET(0, &cpu_set);
   threads_.resize(num_threads_);
   for (size_t tid = 0; tid < num_threads_; tid++) {
     if (pthread_create(&threads_[tid], NULL, worker_fn, &thread_info_[tid]) != 0)
       throw std::runtime_error("issue creating p_thread #" + std::to_string(tid));
-    // size_t cid = tid;
+    size_t cid = tid;
     // size_t cid = (tid % 2) * (MAX_CORES / 2) + (tid / 2);  // distribute threads among the numa nodes
-    // CPU_ZERO(&cpu_set);
-    // CPU_SET(cid, &cpu_set);
-    // if (pthread_setaffinity_np(threads_[tid], sizeof(cpu_set_t), &cpu_set) != 0)
-    //   throw std::runtime_error("issue pinning p_thread #" + std::to_string(tid) + "to core #" + std::to_string(cid));
+    CPU_ZERO(&cpu_set);
+    CPU_SET(cid, &cpu_set);
+    if (pthread_setaffinity_np(threads_[tid], sizeof(cpu_set_t), &cpu_set) != 0)
+      throw std::runtime_error("issue pinning p_thread #" + std::to_string(tid) + "to core #" + std::to_string(cid));
   }
 
   // done when the threads join
@@ -93,14 +94,17 @@ void BeamSearchThreadPool::search(const std::vector<const data_t*>& queries, wor
 
 // spawn a set of threads, initializing for search
 void BeamSearch::spawn_threads(size_t num_threads) {
-  if (thread_pool_) kill_threads();
-  thread_pool_ = new BeamSearchThreadPool((this), num_threads);
+  if (num_threads_ == num_threads) return; // already done
+  kill_threads();
+  num_threads_ = num_threads;
+  thread_pool_ = new BeamSearchThreadPool((this), num_threads_);
   return;
 }
 
 void BeamSearch::kill_threads() {
   if (thread_pool_) delete thread_pool_;
   thread_pool_ = nullptr;
+  num_threads_ = 0;
 }
 
 // function for parallel searches, using the thread pool
@@ -126,7 +130,7 @@ void* thread_main(void* arg) {
   // search over the queries
   uint q = pool.query_counter_.fetch_add(1, std::memory_order_seq_cst);
   while (q < pool.num_queries_) {
-    auto candidates = searcher.beam_search_((*pool.queries_)[q], *ctx.visited_list);
+    auto candidates = searcher.beam_search_((*pool.queries_)[q], *ctx.visited_list_);
     queue_to_vec(candidates, (*pool.results_)[q]);
     q = pool.query_counter_.fetch_add(1);
   }

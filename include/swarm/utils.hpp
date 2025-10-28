@@ -19,7 +19,7 @@ namespace swarm {
 
 // helper functions
 template <typename T>
-void queue_to_vec(std::priority_queue<T>& queue, std::vector<T>& vec) {
+inline void queue_to_vec(std::priority_queue<T>& queue, std::vector<T>& vec) {
   int sz = (int)queue.size();
   vec.resize(sz);
   int it = sz - 1;
@@ -27,6 +27,18 @@ void queue_to_vec(std::priority_queue<T>& queue, std::vector<T>& vec) {
     vec[it] = queue.top();
     queue.pop();
     it--;
+  }
+  return;
+}
+
+// merge two queues (child into parent)
+inline void merge_queues(std::priority_queue<pair_t>& parent, std::priority_queue<pair_t>& child, size_t max_size) {
+  while (child.size() > 0){
+    if (parent.size() < max_size || child.top().first < parent.top().first) {
+      parent.push(child.top());
+      if (parent.size() > max_size) parent.pop();
+    }
+    child.pop();
   }
   return;
 }

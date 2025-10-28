@@ -26,7 +26,7 @@ namespace swarm {
     const index_t INVALID_INDEX = std::numeric_limits<index_t>::max();
 
 
-    constexpr const uint MAX_CORES = 32;
+    constexpr const uint MAX_CORES = 64;
 
 
 

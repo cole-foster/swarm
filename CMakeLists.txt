@@ -18,25 +18,35 @@ endif()
 # Put runtime binaries under bin/
 # set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/bin)
 
-
 # Single executable including your sources directly (minimal and easy to follow)
-add_executable(swarm_example
-	scripts/main.cpp
+add_executable(beam_search
+	scripts/main-beam-search.cpp
 	src/dataset.cpp
-	src/utils.cpp
-	src/BeamSearch/beam-search-core.cpp
-	src/BeamSearch/beam-search-pool.cpp
 	src/graph.cpp
+	src/utils.cpp
+	src/beam-search/beam-search.cpp
+	src/beam-search/beam-search-pool.cpp
+)
+target_include_directories(beam_search PRIVATE
+	${CMAKE_CURRENT_SOURCE_DIR}/include/swarm
 )
 
-# Make headers in include/swarm/ available as "#include \"dataset.hpp\""
-target_include_directories(swarm_example PRIVATE
+# Single executable including your sources directly (minimal and easy to follow)
+add_executable(swarm_search
+	scripts/main-swarm-search.cpp
+	src/dataset.cpp
+	src/graph.cpp
+	src/utils.cpp
+	src/swarm-search/swarm-search.cpp
+	src/swarm-search/swarm-search-pool.cpp
+	src/swarm-search/swarm-search-independent.cpp
+)
+target_include_directories(swarm_search PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/include/swarm
 )
 
 # Optionally enable tests (requires doctest header in tests/)
-option(SWARM_ENABLE_TESTS "Build and run unit tests" OFF)
-
+option(SWARM_ENABLE_TESTS "Build and run unit tests" ON)
 if(SWARM_ENABLE_TESTS)
 	include(CTest)
 	enable_testing()

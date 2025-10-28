@@ -8,15 +8,14 @@
 ///
 ///
 
-#include <pthread.h>
-
-#include <atomic>
-#include <queue>
-
 #include "common.hpp"
 #include "dataset.hpp"
 #include "graph.hpp"
 #include "list.hpp"
+
+#include <atomic>
+#include <pthread.h>
+#include <queue>
 
 namespace swarm {
 
@@ -30,7 +29,7 @@ class BeamSearch;
 struct BeamSearchContext {
   const BeamSearch* searcher_{nullptr};
   BeamSearchThreadPool* thread_pool_{nullptr};
-  TagArray* visited_list{nullptr};
+  TagArray* visited_list_{nullptr};
 
   BeamSearchContext() = delete;
   BeamSearchContext(const BeamSearch* searcher, BeamSearchThreadPool* thread_pool);
@@ -39,25 +38,25 @@ struct BeamSearchContext {
   BeamSearchContext(const BeamSearchContext&) = delete;
   BeamSearchContext& operator=(const BeamSearchContext&) = delete;
   BeamSearchContext(BeamSearchContext&& other) noexcept
-      : searcher_(other.searcher_), thread_pool_(other.thread_pool_), visited_list(other.visited_list) {
+      : searcher_(other.searcher_), thread_pool_(other.thread_pool_), visited_list_(other.visited_list_) {
     other.searcher_ = nullptr;
     other.thread_pool_ = nullptr;
-    other.visited_list = nullptr;
+    other.visited_list_ = nullptr;
   }
   BeamSearchContext& operator=(BeamSearchContext&& other) noexcept {
     if (this != &other) {
-      if (visited_list) delete visited_list;
+      if (visited_list_) delete visited_list_;
       searcher_ = other.searcher_;
       thread_pool_ = other.thread_pool_;
-      visited_list = other.visited_list;
+      visited_list_ = other.visited_list_;
       other.searcher_ = nullptr;
       other.thread_pool_ = nullptr;
-      other.visited_list = nullptr;
+      other.visited_list_ = nullptr;
     }
     return *this;
   }
   ~BeamSearchContext() {
-    if (visited_list) delete visited_list;
+    if (visited_list_) delete visited_list_;
   }
 };
 
@@ -116,6 +115,7 @@ class BeamSearch {
 
   // access
   size_t get_dataset_size() const { return dataset_size_; }
+  size_t get_k() const { return k_; }
 
  private:
   // compute distances

@@ -35,8 +35,8 @@ add_test(NAME test_list COMMAND test_list)
 
 add_executable(test_beam_search
     test_beam_search.cpp
-    ${CMAKE_SOURCE_DIR}/src/BeamSearch/beam-search-core.cpp
-    ${CMAKE_SOURCE_DIR}/src/BeamSearch/beam-search-pool.cpp
+    ${CMAKE_SOURCE_DIR}/src/beam-search/beam-search.cpp
+    ${CMAKE_SOURCE_DIR}/src/beam-search/beam-search-pool.cpp
     ${CMAKE_SOURCE_DIR}/src/dataset.cpp
     ${CMAKE_SOURCE_DIR}/src/graph.cpp
     ${CMAKE_SOURCE_DIR}/src/utils.cpp
@@ -46,3 +46,18 @@ target_include_directories(test_beam_search PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 add_test(NAME test_beam_search COMMAND test_beam_search)
+
+add_executable(test_swarm_search
+    test_swarm_search.cpp
+    ${CMAKE_SOURCE_DIR}/src/swarm-search/swarm-search.cpp
+    ${CMAKE_SOURCE_DIR}/src/swarm-search/swarm-search-pool.cpp
+    ${CMAKE_SOURCE_DIR}/src/swarm-search/swarm-search-independent.cpp
+    ${CMAKE_SOURCE_DIR}/src/dataset.cpp
+    ${CMAKE_SOURCE_DIR}/src/graph.cpp
+    ${CMAKE_SOURCE_DIR}/src/utils.cpp
+)
+target_include_directories(test_swarm_search PRIVATE
+    ${CMAKE_SOURCE_DIR}/include/swarm
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+add_test(NAME test_swarm_search COMMAND test_swarm_search)

@@ -180,9 +180,4 @@ TEST_CASE("Testing search on small dataset and knn graph") {
     // kill the threads
     searcher.kill_threads();
   }
-
-
-
-
-
 }
