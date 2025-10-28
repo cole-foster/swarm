@@ -33,6 +33,15 @@ class TagArray {
     memset(array, 0, sizeof(tag_t) * dataset_size_);  // clean initial state at 0
   }
 
+  inline bool find(index_t index) {
+    assert(index < dataset_size_);
+    if (array[index] == tag) {
+      return true;
+    } else {
+      return false;
+    }
+  }
+
   // insert the item to the set
   inline bool insert(index_t index) {
     assert(index < dataset_size_);
@@ -75,6 +84,15 @@ class TagArrayShared {
     tag = 1;
     for (size_t i = 0; i < dataset_size_; i++) {
       array[i].store(0, std::memory_order_relaxed);
+    }
+  }
+
+  inline bool find(index_t index) {
+    assert(index < dataset_size_);
+    if (array[index].load(std::memory_order_seq_cst) == tag) {
+      return true;
+    } else {
+      return false;
     }
   }
 

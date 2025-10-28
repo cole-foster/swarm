@@ -164,9 +164,10 @@ TEST_CASE("Testing search on small dataset and knn graph") {
         queries[x] = dataset.get_index_data_ptr(val);
       }
       std::vector<std::vector<pair_t>> reses;
+      std::vector<double> lats;
 
       // perform the batch search of the queries
-      searcher.search_independent(queries, reses);
+      searcher.search_independent(queries, reses, lats);
 
       // validate correctness
       for (index_t x = 0; x < sz; x++) {
@@ -178,7 +179,7 @@ TEST_CASE("Testing search on small dataset and knn graph") {
   }
 
   // testing the batch query
-  SUBCASE("Testing swarm search, per_team=2, team=2\n") {
+  SUBCASE("Testing swarm search independent, per_team=2, team=2\n") {
     SwarmSearch searcher(&dataset, &graph);
     searcher.spawn_threads(2, 2);
 
@@ -196,9 +197,10 @@ TEST_CASE("Testing search on small dataset and knn graph") {
         queries[x] = dataset.get_index_data_ptr(val);
       }
       std::vector<std::vector<pair_t>> reses;
+      std::vector<double> lats;
 
       // perform the batch search of the queries
-      searcher.search_independent(queries, reses);
+      searcher.search_independent(queries, reses, lats);
 
       // validate correctness
       for (index_t x = 0; x < sz; x++) {
@@ -210,9 +212,9 @@ TEST_CASE("Testing search on small dataset and knn graph") {
   }
 
   // testing the batch query
-  SUBCASE("Testing swarm search, per_team=4, team=1\n") {
+  SUBCASE("Testing swarm search explored, per_team=2, team=2\n") {
     SwarmSearch searcher(&dataset, &graph);
-    searcher.spawn_threads(4, 1);
+    searcher.spawn_threads(2, 2);
 
     // set threads, doing something while threads are idle
     size_t beam_width = 4;
@@ -220,17 +222,85 @@ TEST_CASE("Testing search on small dataset and knn graph") {
 
     // setup the batch
     {
-      index_t st = 231;
-      index_t sz = 77;
+      index_t st = 43;
+      index_t sz = 23;
       std::vector<const data_t*> queries(sz);
       for (index_t x = 0; x < sz; x++) {
         index_t val = st + x;
         queries[x] = dataset.get_index_data_ptr(val);
       }
       std::vector<std::vector<pair_t>> reses;
+      std::vector<double> lats;
 
       // perform the batch search of the queries
-      searcher.search_independent(queries, reses);
+      searcher.search_explored(queries, reses, lats);
+
+      // validate correctness
+      for (index_t x = 0; x < sz; x++) {
+        index_t val = st + x;
+        CHECK(reses[x][0].second == val);
+      }
+    }
+    searcher.kill_threads();
+  }
+
+  // testing the batch query
+  SUBCASE("Testing swarm search beam, per_team=2, team=2\n") {
+    SwarmSearch searcher(&dataset, &graph);
+    searcher.spawn_threads(2, 2);
+
+    // set threads, doing something while threads are idle
+    size_t beam_width = 4;
+    searcher.set_params(1, beam_width);
+
+    // setup the batch
+    {
+      index_t st = 43;
+      index_t sz = 23;
+      std::vector<const data_t*> queries(sz);
+      for (index_t x = 0; x < sz; x++) {
+        index_t val = st + x;
+        queries[x] = dataset.get_index_data_ptr(val);
+      }
+      std::vector<std::vector<pair_t>> reses;
+      std::vector<double> lats;
+
+      // perform the batch search of the queries
+      searcher.search_beam(queries, reses, lats);
+
+      // validate correctness
+      for (index_t x = 0; x < sz; x++) {
+        index_t val = st + x;
+        CHECK(reses[x][0].second == val);
+      }
+    }
+    searcher.kill_threads();
+  }
+
+
+  // testing the batch query
+  SUBCASE("Testing swarm search visited, per_team=2, team=2\n") {
+    SwarmSearch searcher(&dataset, &graph);
+    searcher.spawn_threads(2, 2);
+
+    // set threads, doing something while threads are idle
+    size_t beam_width = 4;
+    searcher.set_params(1, beam_width);
+
+    // setup the batch
+    {
+      index_t st = 43;
+      index_t sz = 23;
+      std::vector<const data_t*> queries(sz);
+      for (index_t x = 0; x < sz; x++) {
+        index_t val = st + x;
+        queries[x] = dataset.get_index_data_ptr(val);
+      }
+      std::vector<std::vector<pair_t>> reses;
+      std::vector<double> lats;
+
+      // perform the batch search of the queries
+      searcher.search_visited(queries, reses, lats);
 
       // validate correctness
       for (index_t x = 0; x < sz; x++) {

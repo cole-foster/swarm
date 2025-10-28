@@ -1,4 +1,4 @@
-///@file beam-search-core.cpp
+///@file beam-search.cpp
 ///@author Cole Foster (cole_foster@brown.edu)
 ///@brief
 ///@version 0.1

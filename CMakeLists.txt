@@ -40,6 +40,9 @@ add_executable(swarm_search
 	src/swarm-search/swarm-search.cpp
 	src/swarm-search/swarm-search-pool.cpp
 	src/swarm-search/swarm-search-independent.cpp
+	src/swarm-search/swarm-search-explored.cpp
+	src/swarm-search/swarm-search-beam.cpp
+	src/swarm-search/swarm-search-visited.cpp
 )
 target_include_directories(swarm_search PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/include/swarm

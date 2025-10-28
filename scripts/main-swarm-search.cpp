@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
     testset_size = 1000;
     size_t k = 1;
 
-    printf("Num Threads, Num Teams, Beam Width, Total Time (s), Throughput, Recall@%u\n", (uint) k);
+    printf("Num Threads, Num Teams, Beam Width, Ave latency (ms), Throughput, Recall@%u\n", (uint) k);
     SwarmSearch searcher(&dataset, &graph);
     searcher.spawn_threads(num_threads_per_team, num_teams);
     std::vector<size_t> vec_bw = {1, 1, 2, 4, 8, 16, 32, 64, 128};
@@ -65,18 +65,26 @@ int main(int argc, char** argv) {
         searcher.set_params(k, beam_width);
 
         // prepare query
-        std::vector<std::vector<pair_t>> vec_res(testset_size);
+        std::vector<std::vector<pair_t>> vec_results(testset_size);
         std::vector<const data_t*> vec_queries(testset_size);
         for (size_t q = 0; q < testset_size; q++) {
             vec_queries[q] = queries + q*dimension;
         }
+        std::vector<double> vec_latencies(testset_size);
 
         // loop
         auto tstart = std::chrono::high_resolution_clock::now();
-        searcher.search_independent(vec_queries, vec_res);
+        searcher.search_visited(vec_queries, vec_results, vec_latencies);
         auto tend = std::chrono::high_resolution_clock::now();
         double total_time = std::chrono::duration_cast<std::chrono::duration<double>>(tend - tstart).count();
         double throughput = (double) testset_size / total_time;
+
+        // measure ave latency
+        double ave_lat = 0;
+        for (size_t q = 0; q < testset_size; q++) {
+            ave_lat += vec_latencies[q];
+        }
+        ave_lat /= (double) testset_size;
 
         // measure recall@k
         double recall = 0;
@@ -85,7 +93,7 @@ int main(int argc, char** argv) {
             if (gtn.size() > k) gtn.resize(k);
 
             // est res
-            auto rrr = vec_res[q];
+            auto& rrr = vec_results[q];
             if (rrr.size() < k) printf("woah: q=%u only has %u results\n", q, rrr.size());
 
             for (unsigned i = 0; i < k; i++) {
@@ -96,7 +104,7 @@ int main(int argc, char** argv) {
             }
         }
         recall /= (double) (testset_size * k);
-        printf("%lu, %lu, %lu, %.2f, %.4f, %.4f\n", num_threads_per_team, num_teams, beam_width, total_time, throughput, recall);
+        printf("%lu, %lu, %lu, %.2f, %.4f, %.4f\n", num_threads_per_team, num_teams, beam_width, ave_lat*1000, throughput, recall);
     }
     searcher.kill_threads();
 

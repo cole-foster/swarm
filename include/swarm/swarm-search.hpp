@@ -74,7 +74,6 @@ struct SwarmSearchContext {
   }
 };  // struct SwarmSearchContext
 
-
 // MARK: POOL
 // Thread pool, each thread can handle a beam search for a query (in parallel)
 struct SwarmSearchThreadPool {
@@ -88,7 +87,7 @@ struct SwarmSearchThreadPool {
   // worker function signature for pthread entry points
   using worker_fn_t = void* (*)(void*);
   void search(const std::vector<const data_t*>& queries, worker_fn_t worker_fn,
-              std::vector<std::vector<pair_t>>& results);
+              std::vector<std::vector<pair_t>>& results, std::vector<double>& latencies);
 
   // the threads, and their context
   size_t num_threads_{0};
@@ -110,10 +109,9 @@ struct SwarmSearchThreadPool {
   std::atomic<uint> query_counter_{0};
   const std::vector<const data_t*>* queries_{};
   std::vector<std::vector<pair_t>>* results_{};
-  std::vector<float>* latencies_{};
+  std::vector<double>* latencies_{};
 
 };  // struct SwarmSearchThreadPool
-
 
 // MARK: SWARM SEARCH
 /// SwarmSearch
@@ -128,11 +126,14 @@ class SwarmSearch {
   void set_params(size_t k, size_t beam_width, size_t max_steps = 10000);
 
   // search functions
-  void search_independent(const std::vector<const data_t*>& queries,
-                          std::vector<std::vector<pair_t>>& results);  // latencies
-  // void search_explored(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results);
-  // void search_beam(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results);
-  // void search_visited(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results);
+  void search_independent(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
+                          std::vector<double>& latencies);
+  void search_explored(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
+                       std::vector<double>& latencies);
+  void search_beam(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
+                       std::vector<double>& latencies);
+  void search_visited(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
+                       std::vector<double>& latencies);
 
   // multithreading
   void spawn_threads(size_t num_workers_per_team, size_t num_teams);
@@ -141,11 +142,12 @@ class SwarmSearch {
   // beam search function (done per worker)
   std::priority_queue<pair_t> beam_search_independent_(const data_t* query, const std::vector<index_t>& start_nodes,
                                                        TagArray& visited_list) const;
-  // std::priority_queue<pair_t> beam_search_list_explored_(const data_t* query, TagArray& visited_list,
-  //                                                        TagArrayShared& list_shared) const;
-  // std::priority_queue<pair_t> beam_search_list_beam_(const data_t* query, TagArray& visited_list,
-  //                                                    TagArrayShared& list_shared) const;
-  // std::priority_queue<pair_t> beam_search_list_visited_(const data_t* query, TagArrayShared& list_shared) const;
+  std::priority_queue<pair_t> beam_search_explored_(const data_t* query, const std::vector<index_t>& start_nodes,
+                                                         TagArray& visited_list, TagArrayShared& list_shared) const;
+  std::priority_queue<pair_t> beam_search_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
+                                                         TagArray& visited_list, TagArrayShared& list_shared) const;
+  std::priority_queue<pair_t> beam_search_visited_(const data_t* query, const std::vector<index_t>& start_nodes,
+                                                         TagArray& visited_list, TagArrayShared& list_shared) const;
 
   // getters
   size_t get_dataset_size() const { return dataset_size_; }
@@ -193,8 +195,8 @@ class SwarmSearch {
 
 // declaring the thread function
 void* thread_main_independent(void* arg);
-// void* thread_main_explored(void* arg);
-// void* thread_main_beam(void* arg);
-// void* thread_main_visited(void* arg);
+void* thread_main_explored(void* arg);
+void* thread_main_beam(void* arg);
+void* thread_main_visited(void* arg);
 
 };  // namespace swarm

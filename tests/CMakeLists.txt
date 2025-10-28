@@ -52,6 +52,9 @@ add_executable(test_swarm_search
     ${CMAKE_SOURCE_DIR}/src/swarm-search/swarm-search.cpp
     ${CMAKE_SOURCE_DIR}/src/swarm-search/swarm-search-pool.cpp
     ${CMAKE_SOURCE_DIR}/src/swarm-search/swarm-search-independent.cpp
+    ${CMAKE_SOURCE_DIR}/src/swarm-search/swarm-search-explored.cpp
+    ${CMAKE_SOURCE_DIR}/src/swarm-search/swarm-search-beam.cpp
+    ${CMAKE_SOURCE_DIR}/src/swarm-search/swarm-search-visited.cpp
     ${CMAKE_SOURCE_DIR}/src/dataset.cpp
     ${CMAKE_SOURCE_DIR}/src/graph.cpp
     ${CMAKE_SOURCE_DIR}/src/utils.cpp

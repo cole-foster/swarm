@@ -107,13 +107,15 @@ void SwarmSearchThreadPool::renew() {
 }
 
 void SwarmSearchThreadPool::search(const std::vector<const data_t*>& queries, worker_fn_t worker_fn,
-                                   std::vector<std::vector<pair_t>>& results) {
+                                   std::vector<std::vector<pair_t>>& results, std::vector<double>& latencies) {
   // prepare
   num_queries_ = queries.size();
   queries_ = &queries;
   query_counter_.store(0);
   results.resize(num_queries_);
   results_ = &results;
+  latencies.resize(num_queries_);
+  latencies_ = &latencies;
 
   // reset teams
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
