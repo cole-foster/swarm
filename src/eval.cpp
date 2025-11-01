@@ -180,4 +180,61 @@ double Eval::measure_recall_duplicates(const std::vector<std::vector<pair_t>>& r
   return recall;
 }
 
+double Eval::measure_recall_duplicates_slow(const std::vector<std::vector<pair_t>>& results, size_t k) {
+  if (gt_neighbors_.empty()) throw std::runtime_error("Eval() has no GT loaded\n");
+  size_t num_queries = results.size();
+  if (num_queries > num_queries_) throw std::runtime_error("Too many results given to Eval()\n");
+  if (k > gt_k_) throw std::runtime_error("Too many neighbors (k) given to Eval()\n");
+
+  const size_t dim = dataset_->get_dimension();
+
+  // measuring average recall
+  size_t hit_count = 0;
+  for (size_t q = 0; q < num_queries; q++) {
+
+    // gt results
+    std::vector<index_t> gt_knn = gt_neighbors_[q]; 
+    if (gt_knn.size() > k) gt_knn.resize(k);  // trimming: assuming elements are ordered by distance, if > k
+
+    // est results, no duplicates
+    std::vector<index_t> est_knn;
+    {
+      std::vector<pair_t> est_vec = results[q];
+      if (est_vec.size() > k) est_vec.resize(k);  // trimming: assuming elements are ordered by distance, if > k
+
+      std::unordered_set<index_t> setid;
+      for (auto v : est_vec) {
+        setid.insert(v.second);
+      }
+      est_knn.clear();
+      est_knn.insert(est_knn.begin(), setid.begin(), setid.end());
+    }
+
+    // now, measure recall
+    for (index_t est_neighbor : est_knn) {
+      bool flag_found = false;
+
+      // check if it matches the id of any of them
+      if (std::find(gt_knn.begin(), gt_knn.end(), est_neighbor) != gt_knn.end()) {
+        hit_count++;
+        flag_found = true;
+      }
+
+      // check if it is a duplicate of any of them
+      // if (!flag_found) {
+      //   const data_t* est_neighbor_ptr = dataset_->get_index_data_ptr(est_neighbor);
+      //   for (index_t gtn : gt_knn) {
+      //     if (is_duplicate(est_neighbor_ptr, dataset_->get_index_data_ptr(gt_knn[gtn]), dim)) {
+      //       hit_count++;
+      //       flag_found = true;
+      //       break;
+      //     }
+      //   }
+      // }
+    }
+  }
+  double recall = (double) hit_count / (double) (num_queries * k);
+  return recall;
+}
+
 };  // namespace swarm

@@ -39,7 +39,7 @@ int main(int argc, char** argv) {
 
   // load the gt
   eval.load_groundtruth(gt_path);
-  size_t k = 1;
+  size_t k = 100;
 
   // okay, now perform the search
   printf("Swarm Search...\n");
@@ -70,7 +70,7 @@ int main(int argc, char** argv) {
     ave_lat /= (double)testset_size;
 
     // measure recall@k
-    double recall = eval.measure_recall_duplicates(vec_results, k);
+    double recall = eval.measure_recall_duplicates_slow(vec_results, k);
     printf("%lu, %lu, %lu, %lu, %.4f, %.2f, %.4f\n", testset_size, num_threads_per_team, num_teams, beam_width,
            ave_lat * 1000, throughput, recall);
   }

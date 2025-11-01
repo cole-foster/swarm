@@ -35,7 +35,7 @@ int main(int argc, char** argv) {
 
   // load the gt
   eval.load_groundtruth(gt_path);
-  size_t k = 1;
+  size_t k = 100;
 
   // okay, now perform the search
   printf("Beam Search...\n");
@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
   printf("Num Queries, Threads Per Query, Num Threads, Beam Width, Total Time (s), Throughput, Recall@%u\n", (uint)k);
   BeamSearch searcher(&dataset, &graph);
   searcher.spawn_threads(num_threads);
-  std::vector<size_t> vec_bw = {1, 1, 2, 4, 8, 16, 32, 64, 128};
+  std::vector<size_t> vec_bw = {1, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024};
   // std::vector<size_t> vec_bw = {1, 128, 256, 512, 1024};
   for (auto beam_width : vec_bw) {
     searcher.set_params(k, beam_width);
@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
     ave_lat /= (double)testset_size;
 
     // measure recall@k
-    double recall = eval.measure_recall_duplicates(vec_res, k);
+    double recall = eval.measure_recall_duplicates_slow(vec_res, k);
     printf("%lu, %lu, %lu, %lu, %.4f, %.2f, %.4f\n", testset_size, 1, num_threads, beam_width, ave_lat * 1000, throughput,
            recall);
   }

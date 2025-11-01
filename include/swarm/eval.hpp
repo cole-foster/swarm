@@ -31,6 +31,7 @@ class Eval {
   std::vector<const data_t*> get_queries();
   double measure_recall(const std::vector<std::vector<pair_t>>& results, size_t k);
   double measure_recall_duplicates(const std::vector<std::vector<pair_t>>& results, size_t k);
+  double measure_recall_duplicates_slow(const std::vector<std::vector<pair_t>>& results, size_t k);
 
   // getters
   size_t get_num_queries() const { return num_queries_; }

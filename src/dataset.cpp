@@ -86,7 +86,7 @@ float Dataset::compute_distance(const data_t* index1_ptr, const data_t* index2_p
 
 std::vector<data_t> Dataset::get_index_data(index_t index) const {
   if (!data_) throw std::runtime_error("No dataset defined!\n");
-  if (index >= dataset_size_) throw std::runtime_error("Element of requested data out of bounds\n");
+  if (index >= dataset_size_) throw std::runtime_error("Element of requested data out of bounds: " + std::to_string(index));
   data_t* ptr = get_data_by_index(index);
   std::vector<data_t> vec(dimension_);
   std::memcpy(vec.data(), ptr, dimension_ * sizeof(data_t));
@@ -95,7 +95,7 @@ std::vector<data_t> Dataset::get_index_data(index_t index) const {
 
 const data_t* Dataset::get_index_data_ptr(index_t index) const {
   if (!data_) throw std::runtime_error("No dataset defined!\n");
-  if (index >= dataset_size_) throw std::runtime_error("Element of requested data out of bounds\n");
+  if (index >= dataset_size_) throw std::runtime_error("Element of requested data out of bounds: " + std::to_string(index));
   return get_data_by_index(index);
 }
 
