@@ -80,3 +80,12 @@ target_include_directories(test_queue PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
 )
 add_test(NAME test_queue COMMAND test_queue)
+
+add_executable(test_beam
+    test_beam.cpp
+)
+target_include_directories(test_beam PRIVATE
+    ${CMAKE_SOURCE_DIR}/include/swarm
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+add_test(NAME test_beam COMMAND test_beam)

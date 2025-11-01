@@ -7,19 +7,121 @@
 ///
 ///@copyright Copyright (c) 2025
 ///
-#include "common.hpp"
-
+#include <algorithm>
 #include <queue>
 #include <unordered_set>
 #include <utility>
+#include <vector>
+
+#include "common.hpp"
 
 namespace swarm {
+
+// Adapted from AverSearch implementation
+struct Candidate {
+  index_t id{0};
+  float dist{MAX_FLOAT};
+  bool flag{false};
+
+  Candidate() : id(INVALID_INDEX), dist(MAX_FLOAT), flag(true) {}
+
+  Candidate(index_t id1, float dist1, bool flag1 = false) : id(id1), dist(dist1), flag(flag1) {};
+
+  // define operators for sorting/finding
+  inline bool operator<(const Candidate& x) const { return (dist < x.dist) || (dist == x.dist && id < x.id); }
+  inline bool operator>(const Candidate& x) const { return (dist > x.dist) || (dist == x.dist && id > x.id); }
+  inline bool operator<=(const Candidate& x) const { return (dist < x.dist) || (dist == x.dist && id <= x.id); }
+  inline bool operator>=(const Candidate& x) const { return (dist > x.dist) || (dist == x.dist && id >= x.id); }
+  inline bool operator==(const Candidate& x) const { return id == x.id; }
+  inline bool operator!=(const Candidate& x) const { return id != x.id; }
+};  // class Candidate
+
+// Beam: ordered by increasing distance
+class Beam {
+ private:
+  std::vector<Candidate> queue_{};
+  size_t max_size_{1};
+
+ public:
+  explicit Beam(size_t max_size) : max_size_(max_size) {
+    assert(max_size_ > 0);
+    queue_.reserve(max_size_);
+  }
+
+  // insert a candidate to the beam, preserving order and size, no duplicates
+  inline bool insert(index_t id, float dist, bool flag = false) {
+    // check that it is valid to be added
+    if (queue_.size() >= max_size_ && dist >= queue_.back().dist) return false;
+
+    // ensure it is not a duplicate
+    Candidate cand(id, dist, flag);
+    if (std::find(queue_.begin(), queue_.end(), cand) != queue_.end()) return false;
+
+    // pop last element now to avoid vec resizing
+    if (queue_.size() >= max_size_) queue_.pop_back();
+
+    // add candidate in correct positition
+    auto it1 = std::lower_bound(queue_.begin(), queue_.end(), cand);
+    queue_.insert(it1, cand);
+    return true;
+  }
+
+  // get the candidate from a specific position
+  inline const Candidate* at(size_t pos) const {
+    if (pos >= queue_.size()) return nullptr;
+    return &queue_.at(pos);
+  }
+
+  // mark a candidate (as explored)
+  inline bool mark(size_t pos) {
+    if (pos >= queue_.size()) return false;
+    queue_[pos].flag = true;
+    return true;
+  }
+
+  // get the index of the next position (closest node where flag is false)
+  // change this to maintain this iterator eventually
+  inline size_t get_next() {
+    size_t it = queue_.size();
+    for (size_t i = 0; i < queue_.size(); i++) {
+      if (queue_[i].flag == false) {
+        it = i;
+        break;
+      }
+    }
+    return it;
+  }
+
+  // get the index of the next position (closest node where flag is false)
+  // change this to maintain this iterator eventually
+  inline size_t get_next_and_mark() {
+    size_t it = get_next();
+    mark(it);
+    return it;
+  }
+
+  inline size_t size() const { return queue_.size(); }
+
+  inline bool empty() const { return (queue_.size() == 0); }
+
+  inline void clear() { queue_.clear(); }
+
+  inline void resize(size_t max_size) {
+    max_size_ = max_size;
+    if (max_size_ < queue_.size()) {
+      queue_.resize(max_size_);
+    }
+  }
+};  // class Beam
+
+
+
 
 // Priority queue that ensures unique elements
 class UniquePriorityQueue {
  public:
   std::priority_queue<pair_t> pq;
-  std::unordered_set<index_t> set;      // Set to track unique elements
+  std::unordered_set<index_t> set;  // Set to track unique elements
 
   // Insert element if not a duplicate
   inline bool push(pair_t pair) {
@@ -32,30 +134,31 @@ class UniquePriorityQueue {
   }
 
   // Check if the element is already in the set
-  inline bool emplace(float fval, index_t uval) {
-    return push(pair_t(fval, uval));
-  }
+  inline bool emplace(float fval, index_t uval) { return push(pair_t(fval, uval)); }
   inline bool emplace(std::pair<float, uint> val) { return emplace(val.first, val.second); }
 
   // Access the top element
   inline const std::pair<float, uint>& top() const { return pq.top(); }
 
-  // Remove from the priority queue and set  
+  // Remove from the priority queue and set
   inline void pop() {
     set.erase(pq.top().second);
     pq.pop();
   }
 
   // Remove from the priority queue (but not set)
-  inline void pop_fast() {
-    pq.pop();
-  }
+  inline void pop_fast() { pq.pop(); }
 
   // Check if the queue is empty
   inline bool empty() const { return pq.empty(); }
 
   // Get the size of the queue
   inline std::size_t size() const { return pq.size(); }
+
+  inline void clear() {
+    while (!pq.empty()) pq.pop();
+    set.clear();
+  }
 };  // UniquePriorityQueue
 
 };  // namespace swarm

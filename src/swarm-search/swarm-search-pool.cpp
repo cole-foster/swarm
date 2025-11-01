@@ -56,14 +56,14 @@ SwarmSearchThreadPool::SwarmSearchThreadPool(const SwarmSearch* searcher, size_t
   team_list_.resize(num_teams_);
   // team_query_id_ already an array
   team_queue_.resize(num_teams_);
-  // team_completion_counter_ already an array
+  // team_tally_ already an array
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
     pthread_mutex_init(&team_mutex_[team_id], NULL);
     pthread_barrier_init(&team_barrier_[team_id], NULL, num_threads_per_team);
     team_list_[team_id] = new TagArrayShared(dataset_size);
     team_query_id_[team_id].store(team_id);  // INITIALIZE QUERY ID BY TEAM ID
     while (!team_queue_[team_id].empty()) team_queue_[team_id].pop();
-    team_completion_counter_[team_id].store(0);
+    team_tally_[team_id].store(0);
   }
 
   // create the context for each worker
@@ -93,7 +93,7 @@ SwarmSearchThreadPool::~SwarmSearchThreadPool() {
   team_list_.clear();
   // team_query_id_
   searcher_ = nullptr;
-  // team_completion_counter_
+  // team_tally_
 }
 
 // renew the lists to ensure no reset during batch query
@@ -119,7 +119,7 @@ void SwarmSearchThreadPool::search(const std::vector<const data_t*>& queries, wo
 
   // reset teams
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
-    team_query_id_[team_id].store(team_id);
+    team_queue_[team_id].clear();
   }
 
   // launching the threads

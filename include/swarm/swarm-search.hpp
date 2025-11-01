@@ -8,15 +8,16 @@
 ///
 ///
 
+#include <pthread.h>
+
+#include <atomic>
+#include <queue>
+
 #include "common.hpp"
 #include "dataset.hpp"
 #include "graph.hpp"
 #include "list.hpp"
 #include "queue.hpp"
-
-#include <atomic>
-#include <pthread.h>
-#include <queue>
 
 namespace swarm {
 
@@ -102,7 +103,7 @@ struct SwarmSearchThreadPool {
   std::vector<TagArrayShared*> team_list_{};
   std::atomic<uint> team_query_id_[MAX_CORES];
   std::vector<UniquePriorityQueue> team_queue_{};
-  std::atomic<uint> team_completion_counter_[MAX_CORES];
+  std::atomic<uint> team_tally_[MAX_CORES];
 
   // query data
   uint num_queries_{0};
@@ -131,23 +132,23 @@ class SwarmSearch {
   void search_explored(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                        std::vector<double>& latencies);
   void search_beam(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-                       std::vector<double>& latencies);
+                   std::vector<double>& latencies);
   void search_visited(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-                       std::vector<double>& latencies);
+                      std::vector<double>& latencies);
 
   // multithreading
   void spawn_threads(size_t num_workers_per_team, size_t num_teams);
   void kill_threads();
 
   // beam search function (done per worker)
-  std::priority_queue<pair_t> beam_search_independent_(const data_t* query, const std::vector<index_t>& start_nodes,
-                                                       TagArray& visited_list) const;
-  std::priority_queue<pair_t> beam_search_explored_(const data_t* query, const std::vector<index_t>& start_nodes,
-                                                         TagArray& visited_list, TagArrayShared& list_shared) const;
-  std::priority_queue<pair_t> beam_search_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
-                                                         TagArray& visited_list, TagArrayShared& list_shared) const;
-  std::priority_queue<pair_t> beam_search_visited_(const data_t* query, const std::vector<index_t>& start_nodes,
-                                                         TagArray& visited_list, TagArrayShared& list_shared) const;
+  Beam beam_search_independent_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
+                                std::atomic<uint>& tally) const;
+  Beam beam_search_explored_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
+                             TagArrayShared& list_shared, std::atomic<uint>& tally) const;
+  Beam beam_search_beam_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
+                         TagArrayShared& list_shared, std::atomic<uint>& tally) const;
+  Beam beam_search_visited_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
+                            TagArrayShared& list_shared, std::atomic<uint>& tally) const;
 
   // getters
   size_t get_dataset_size() const { return dataset_size_; }
@@ -183,6 +184,7 @@ class SwarmSearch {
   size_t k_{1};
   size_t beam_width_{1};
   size_t max_steps_{1000};
+  size_t max_tally_{1};  // tied to the number of threads
   std::vector<std::vector<index_t>> start_nodes_{};
 
   // threads

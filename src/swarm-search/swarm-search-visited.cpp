@@ -17,7 +17,7 @@ namespace swarm {
 
 // function for parallel searches, using the thread pool
 void SwarmSearch::search_visited(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-                                  std::vector<double>& latencies) {
+                                 std::vector<double>& latencies) {
   if (!thread_pool_) throw std::runtime_error("ERROR: SwarmSearch, threads not initialized");
   thread_pool_->search(queries, thread_main_visited, results, latencies);
   return;
@@ -38,7 +38,7 @@ void* thread_main_visited(void* arg) {
   pthread_barrier_t* barrier = &pool.team_barrier_[team_id];
   TagArrayShared& team_list = *pool.team_list_[team_id];
   UniquePriorityQueue& team_queue = pool.team_queue_[team_id];
-  // std::atomic<uint>& completion_counter = pool.team_completion_counter_[team_id];
+  std::atomic<uint>& team_tally = pool.team_tally_[team_id];
 
   // init search context
   const SwarmSearch& searcher = *ctx.searcher_;
@@ -48,10 +48,10 @@ void* thread_main_visited(void* arg) {
 
   // initialize search
   if (thread_id == 0) {
-    query_id.store(
-        pool.query_counter_.fetch_add(1));  // increment the global counter, pass value to other threads on team
-    team_list.reset();                      // initializes shared list for next iter
-    // completion_counter.store(0);
+    query_id.store(pool.query_counter_.fetch_add(
+        1, std::memory_order_relaxed));  // increment the counter, pass value to other threads on team
+    team_list.reset();                   // initializes shared list for next iter
+    team_tally.store(0);
   }
 
   // Batch search over the queries
@@ -60,7 +60,8 @@ void* thread_main_visited(void* arg) {
   uint q = query_id.load(std::memory_order_relaxed);
   while (q < pool.num_queries_) {
     // perform the search over the graph
-    auto candidates = searcher.beam_search_visited_((*pool.queries_)[q], start_nodes, visited_list, team_list);
+    auto candidates =
+        searcher.beam_search_visited_((*pool.queries_)[q], start_nodes, visited_list, team_list, team_tally);
 
     // merge the queues
     pthread_mutex_lock(mutex);  // lock
@@ -75,11 +76,11 @@ void* thread_main_visited(void* arg) {
     if (thread_id == 0) {
       utils::queue_to_vec(team_queue, (*pool.results_)[q]);
       (*pool.latencies_)[q] = std::chrono::duration_cast<std::chrono::duration<double>>(tEnd - tStart).count();
-
-      query_id.store(
-          pool.query_counter_.fetch_add(1));  // increment the global counter, pass value to other threads on team
-      team_list.reset();                      // initializes shared list for next iter
-      // completion_counter.store(0);
+      query_id.store(pool.query_counter_.fetch_add(
+          1, std::memory_order_relaxed));  // increment counter, pass value to other threads on team
+      team_list.reset();                   // initializes shared list for next iter
+      team_queue.clear();                  // clear the queue/set for the next query
+      team_tally.store(0);
     }
 
     // all threads wait until done
@@ -93,38 +94,32 @@ void* thread_main_visited(void* arg) {
 
 // Swarm Search: normal beam search, no communication across threads
 // the shared list acts as a shared visited list
-std::priority_queue<pair_t> SwarmSearch::beam_search_visited_(const data_t* query,
-                                                                    const std::vector<index_t>& start_nodes,
-                                                                    TagArray& visited_list,
-                                                                    TagArrayShared& shared_list) const {
-  // visited_list.reset();
-  std::priority_queue<pair_t> top_candidates;  // top b points found (largest first)
-  std::priority_queue<pair_t> candidate_set;   // all other nodes (smallest first)
+Beam SwarmSearch::beam_search_visited_(const data_t* query, const std::vector<index_t>& start_nodes,
+                                       TagArray& visited_list, TagArrayShared& shared_list,
+                                       std::atomic<uint>& tally) const {
+  // visited_list.reset(); not using this here, shared visited list
+  size_t max_beam_size = std::max(beam_width_, k_);
+  Beam beam(max_beam_size);
 
   // First examine the start nodes
   for (const index_t& start_node : start_nodes) {
     float dist = compute_distance_(query, start_node);
-    shared_list.insert(start_node);
-
-    if (top_candidates.size() < beam_width_ || dist <= top_candidates.top().first) {
-      candidate_set.emplace(-dist, start_node);
-      top_candidates.emplace(dist, start_node);
-      if (top_candidates.size() > beam_width_) top_candidates.pop();
-    }
+    shared_list.insert(start_node);  // shared visited list
+    beam.insert(start_node, dist);
   }
 
   //> Perform the beam search loop
   size_t num_steps = 1;  // counting the start nodes as a step :)
-  while (!candidate_set.empty()) {
-    index_t current_node = candidate_set.top().second;
-    float current_dist = -candidate_set.top().first;
-    candidate_set.pop();
+  while (++num_steps <= max_steps_) {
 
-    // stop if we have explored all points in our beam
-    if ((current_dist > top_candidates.top().first) && (top_candidates.size() >= beam_width_)) break;
+    // stopping criteria: all nodes in the beam have been explored
+    size_t next_beam_pos = beam.get_next_and_mark();
+    if (next_beam_pos >= beam.size() || next_beam_pos >= beam_width_) break;
 
-    // stop if we exceed the max number of steps
-    if (num_steps++ > max_steps_) break;
+    // explore this node
+    const Candidate& current_candidate = *beam.at(next_beam_pos);
+    index_t current_node = current_candidate.id;
+    float current_dist = current_candidate.dist;
 
     // iterate through the neighbors
     index_t num_neighbors;
@@ -132,23 +127,17 @@ std::priority_queue<pair_t> SwarmSearch::beam_search_visited_(const data_t* quer
     for (size_t i = 0; i < num_neighbors; i++) {
       index_t neighbor_node = neighbors[i];
 
-      // skip if already visited
+      // skip if already visited by any thread
       if (!shared_list.insert(neighbor_node)) continue;
 
-      // compute distance
+      // add to the beam (if applicable)
       float neighbor_dist = compute_distance_(query, neighbor_node);
-
-      // update beam
-      if (top_candidates.size() < beam_width_ || neighbor_dist <= top_candidates.top().first) {
-        candidate_set.emplace(-neighbor_dist, neighbor_node);
-        top_candidates.emplace(neighbor_dist, neighbor_node);
-        if (top_candidates.size() > beam_width_) top_candidates.pop();
-      }
+      beam.insert(neighbor_node, neighbor_dist);
     }
   }
 
-  while (top_candidates.size() > k_) top_candidates.pop();
-  return top_candidates;
+  beam.resize(k_);
+  return beam;
 }
 
 };  // namespace swarm

@@ -39,7 +39,7 @@ inline void queue_to_vec(UniquePriorityQueue& queue, std::vector<pair_t>& vec) {
   int it = sz - 1;
   while (!queue.empty()) {
     vec[it] = queue.top();
-    queue.pop_fast();
+    queue.pop();
     it--;
   }
   return;
@@ -65,6 +65,19 @@ inline void merge_queues(UniquePriorityQueue& parent, std::priority_queue<pair_t
       if (parent.size() > max_size) parent.pop();
     }
     child.pop();
+  }
+  return;
+}
+
+inline void merge_queues(UniquePriorityQueue& parent, const Beam& child, size_t max_size) {
+  for (size_t i = 0; i < child.size(); i++) {
+    const Candidate& cand = *child.at(i);
+
+    // insert
+    if (parent.size() < max_size || cand.dist < parent.top().first) {
+      parent.emplace(cand.dist, cand.id);
+      if (parent.size() > max_size) parent.pop();
+    }
   }
   return;
 }
