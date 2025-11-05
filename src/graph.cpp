@@ -7,8 +7,8 @@
 ///@copyright Copyright (c) 2025
 ///
 
-#include "graph.hpp"
-#include "utils.hpp"
+#include <swarm/graph.hpp>
+#include <swarm/utils.hpp>
 
 #include <cstring>
 

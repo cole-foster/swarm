@@ -7,8 +7,8 @@
 ///@copyright Copyright (c) 2025
 ///
 ///
-#include "beam-search.hpp"
-#include "utils.hpp"
+#include <swarm/beam-search.hpp>
+#include <swarm/utils.hpp>
 
 #include <cerrno>
 #include <chrono>

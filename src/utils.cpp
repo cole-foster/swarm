@@ -8,7 +8,7 @@
 ///
 ///
 
-#include "utils.hpp"
+#include <swarm/utils.hpp>
 
 #include <fstream>
 
@@ -202,7 +202,7 @@ void load_groundtruth(const std::string& filename, size_t& k, std::vector<std::v
 ///@param num_cols 
 ///
 void load_graph_hnsw(std::string path, index_t*& graph, size_t& num_rows, size_t& num_cols) {
-  
+
   // open the file
   std::ifstream input_file(path, std::ios::binary);
   if (!input_file.is_open()) {

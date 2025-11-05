@@ -6,8 +6,8 @@
 #include <fstream>
 #include <vector>
 
-#include "eval.hpp"
-#include "swarm-search.hpp"
+#include <swarm/eval.hpp>
+#include <swarm/swarm-search.hpp>
 using namespace swarm;
 
 int main(int argc, char** argv) {
@@ -30,7 +30,7 @@ int main(int argc, char** argv) {
   std::string gt_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/msspacev-gt-1M";
 
   GraphName graph_name = GraphName::hnsw;
-  std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-32-e-100.graph";
+  std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-48-e-800.graph";
   // GraphName graph_name = GraphName::custom;
   // std::string graph_path = "/users/cfoste18/scratch/ICDE/graph-MSSPACEV1M-d-64.bin";
 

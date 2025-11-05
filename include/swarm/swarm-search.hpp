@@ -13,11 +13,11 @@
 #include <atomic>
 #include <queue>
 
-#include "common.hpp"
-#include "dataset.hpp"
-#include "graph.hpp"
-#include "list.hpp"
-#include "queue.hpp"
+#include <swarm/common.hpp>
+#include <swarm/dataset.hpp>
+#include <swarm/graph.hpp>
+#include <swarm/list.hpp>
+#include <swarm/queue.hpp>
 
 namespace swarm {
 

@@ -8,8 +8,8 @@
 ///
 ///
 
-#include "swarm-search.hpp"
-#include "utils.hpp"
+#include <swarm/swarm-search.hpp>
+#include <swarm/utils.hpp>
 
 namespace swarm {
 

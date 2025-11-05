@@ -10,8 +10,8 @@
 #include <string>
 #include <vector>
 
-#include "common.hpp"
-#include "distances.hpp"
+#include <swarm/common.hpp>
+#include <swarm/distances.hpp>
 
 namespace swarm {
 

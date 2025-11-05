@@ -1,8 +1,8 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 
-#include "common.hpp"
-#include "doctest.h"
-#include "list.hpp"
+#include <swarm/common.hpp>
+#include <doctest.h>
+#include <swarm/list.hpp>
 
 using namespace swarm;
 

@@ -1,10 +1,10 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 // Basic construction/destruction test for BeamSearch
 
-#include "beam-search.hpp"
-#include "dataset.hpp"
-#include "doctest.h"
-#include "graph.hpp"
+#include <swarm/beam-search.hpp>
+#include <swarm/dataset.hpp>
+#include <doctest.h>
+#include <swarm/graph.hpp>
 
 using namespace swarm;
 

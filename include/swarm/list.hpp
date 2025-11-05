@@ -8,7 +8,7 @@
 ///@copyright Copyright (c) 2025
 ///
 
-#include "common.hpp"
+#include <swarm/common.hpp>
 
 #include <atomic>
 #include <cstring>

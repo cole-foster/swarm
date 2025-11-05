@@ -8,10 +8,10 @@
 ///
 ///
 
-#include "common.hpp"
-#include "dataset.hpp"
-#include "graph.hpp"
-#include "list.hpp"
+#include <swarm/common.hpp>
+#include <swarm/dataset.hpp>
+#include <swarm/graph.hpp>
+#include <swarm/list.hpp>
 
 #include <atomic>
 #include <pthread.h>

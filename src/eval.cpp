@@ -8,8 +8,8 @@
 ///
 ///
 
-#include "eval.hpp"
-#include "utils.hpp"
+#include <swarm/eval.hpp>
+#include <swarm/utils.hpp>
 
 #include <cmath>
 #include <unordered_set>

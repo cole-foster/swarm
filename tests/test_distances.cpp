@@ -1,8 +1,8 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include "doctest.h"
+#include <doctest.h>
 
-#include "common.hpp" // if data_t is defined here
-#include "distances.hpp"
+#include <swarm/common.hpp> // if data_t is defined here
+#include <swarm/distances.hpp>
 
 using namespace swarm;
 

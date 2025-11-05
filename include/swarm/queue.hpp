@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-#include "common.hpp"
+#include <swarm/common.hpp>
 
 namespace swarm {
 

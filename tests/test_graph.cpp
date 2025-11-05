@@ -7,9 +7,9 @@
 // Cole Foster
 // written with help of GPT-5
 
-#include "dataset.hpp"
-#include "doctest.h"
-#include "graph.hpp"
+#include <swarm/dataset.hpp>
+#include <doctest.h>
+#include <swarm/graph.hpp>
 
 using namespace swarm;
 

@@ -9,8 +9,8 @@
 ///
 ///
 
-#include "common.hpp"
-#include "dataset.hpp"
+#include <swarm/common.hpp>
+#include <swarm/dataset.hpp>
 
 namespace swarm {
 

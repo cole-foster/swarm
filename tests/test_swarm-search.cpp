@@ -1,11 +1,11 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 
-#include "common.hpp"
-#include "dataset.hpp"
-#include "doctest.h"
-#include "graph.hpp"
-#include "list.hpp"
-#include "swarm-search.hpp"
+#include <swarm/common.hpp>
+#include <swarm/dataset.hpp>
+#include <doctest.h>
+#include <swarm/graph.hpp>
+#include <swarm/list.hpp>
+#include <swarm/swarm-search.hpp>
 
 using namespace swarm;
 

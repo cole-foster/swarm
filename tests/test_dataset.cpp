@@ -8,8 +8,8 @@
 #include <string>
 #include <vector>
 
-#include "dataset.hpp"
-#include "doctest.h"
+#include <swarm/dataset.hpp>
+#include <doctest.h>
 
 using namespace swarm;
 

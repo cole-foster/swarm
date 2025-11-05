@@ -6,8 +6,8 @@
 #include <fstream>
 #include <vector>
 
-#include "beam-search.hpp"
-#include "eval.hpp"
+#include <swarm/beam-search.hpp>
+#include <swarm/eval.hpp>
 using namespace swarm;
 
 int main(int argc, char** argv) {

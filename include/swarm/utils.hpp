@@ -8,8 +8,8 @@
 ///@copyright Copyright (c) 2025
 ///
 
-#include "common.hpp"
-#include "queue.hpp"
+#include <swarm/common.hpp>
+#include <swarm/queue.hpp>
 
 #include <cstddef>
 #include <filesystem>
