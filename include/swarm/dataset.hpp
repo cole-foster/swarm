@@ -15,11 +15,32 @@
 
 namespace swarm {
 
-enum struct DatasetName { None, Given, MSSPACEV1M, MSSPACEV10M };  // struct DatasetName
-inline std::string to_string(DatasetName color) {
-  switch (color) {
-    case DatasetName::None:
-      return "None";
+// MARK: DistanceType
+enum struct DistanceType { invalid, L2, IP };  // enum struct DistanceType
+inline std::string to_string(DistanceType val) {
+  switch (val) {
+    case DistanceType::L2:
+      return "L2";
+    case DistanceType::IP:
+      return "IP";
+    default:
+      return "invalid";
+  }
+}
+inline DistanceType to_DistanceType(const std::string& str) {
+  if (str == "L2") {
+    return DistanceType::L2;
+  } else if (str == "IP") {
+    return DistanceType::IP;
+  } else {
+    return DistanceType::invalid;
+  }
+}
+
+// MARK: DatasetName
+enum struct DatasetName { invalid, Given, MSSPACEV1M, MSSPACEV10M };  // struct DatasetName
+inline std::string to_string(DatasetName val) {
+  switch (val) {
     case DatasetName::Given:
       return "Given";
     case DatasetName::MSSPACEV1M:
@@ -27,10 +48,22 @@ inline std::string to_string(DatasetName color) {
     case DatasetName::MSSPACEV10M:
       return "MSSPACEV10M";
     default:
-      return "Unknown";
+      return "invalid";
+  }
+}
+inline DatasetName to_DatasetName(const std::string& str) {
+  if (str == "Given") {
+    return DatasetName::Given;
+  } else if (str == "MSSPACEV1M") {
+    return DatasetName::MSSPACEV1M;
+  } else if (str == "MSSPACEV10M") {
+    return DatasetName::MSSPACEV10M;
+  } else {
+    return DatasetName::invalid;
   }
 }
 
+// MARK: Dataset
 // class to own the dataset pointer
 class Dataset {
  public:
@@ -51,7 +84,7 @@ class Dataset {
     }
     dimension_ = 0;
     dataset_size_ = 0;
-    dataset_name_ = DatasetName::None;
+    dataset_name_ = DatasetName::invalid;
     distance_type_ = DistanceType::L2;
   }
 
@@ -84,8 +117,8 @@ class Dataset {
   data_t* data_{nullptr};  // owning view of the dataset
   size_t dataset_size_{0};
   size_t dimension_{0};
-  DatasetName dataset_name_{DatasetName::None};
-  DistanceType distance_type_{DistanceType::L2};
+  DatasetName dataset_name_{DatasetName::invalid};
+  DistanceType distance_type_{DistanceType::invalid};
 
   // distance measure
   distances::SpaceInterface<float>* space_{nullptr};

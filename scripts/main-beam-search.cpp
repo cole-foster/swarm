@@ -17,7 +17,9 @@ int main(int argc, char** argv) {
   // this will be the input
   DatasetName dataset_name = DatasetName::MSSPACEV1M;
   std::string dataset_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/spacev1b_base.i8bin.crop_nb_1000000";
-  std::string graph_path = "/users/cfoste18/scratch/ICDE/graph-MSSPACEV1M-d-64.bin";
+  std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-32-e-100.graph";
+  // GraphName graph_name = GraphName::custom;
+  // std::string graph_path = "/users/cfoste18/scratch/ICDE/graph-MSSPACEV1M-d-64.bin";
   std::string queries_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/query.i8bin";
   std::string gt_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/msspacev-gt-1M";
 
@@ -26,7 +28,9 @@ int main(int argc, char** argv) {
   dataset.print_info();
 
   // load the graph
-  Graph graph("", graph_path);
+  printf("Loading graph from: %s\n", graph_path.c_str());
+  Graph graph(graph_path);
+  graph.print_info();
 
   // load the queries
   Eval eval(&dataset);
@@ -35,7 +39,7 @@ int main(int argc, char** argv) {
 
   // load the gt
   eval.load_groundtruth(gt_path);
-  size_t k = 100;
+  size_t k = 1;
 
   // okay, now perform the search
   printf("Beam Search...\n");

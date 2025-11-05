@@ -33,10 +33,15 @@ SwarmSearch::~SwarmSearch() {
   kill_threads();
 }
 
-void SwarmSearch::set_params(size_t k, size_t beam_width, size_t max_steps) {
+void SwarmSearch::set_params(size_t k, size_t beam_width, size_t max_tally, size_t max_steps) {
   k_ = k;
   beam_width_ = beam_width;
   // if (beam_width_ < k_) beam_width_ = k;
+  if (max_tally > num_threads_per_team_) {
+    printf("given max_tally=%u, greater than num_threads_per_team_=%u, defaulting to latter\n", max_tally, num_threads_per_team_);
+    max_tally = num_threads_per_team_;
+  }
+  max_tally_ = max_tally;
   max_steps_ = max_steps;
 
   // renewing the visited lists to prevent reset mid-batch

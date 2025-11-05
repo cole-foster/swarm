@@ -40,7 +40,7 @@ class Eval {
 
  private:
   const Dataset* dataset_{nullptr};
-  DatasetName dataset_name_{DatasetName::None};
+  DatasetName dataset_name_{DatasetName::invalid};
 
   data_t* queries_{nullptr};             
   size_t num_queries_ = 0;       

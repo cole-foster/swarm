@@ -192,6 +192,10 @@ double Eval::measure_recall_duplicates_slow(const std::vector<std::vector<pair_t
   size_t hit_count = 0;
   for (size_t q = 0; q < num_queries; q++) {
 
+    // if (q < 10) {
+    //   printf("GT=%u, %.4f, EST=%u, %.4f\n", gt_neighbors_[q][0], gt_distances_[q][0], results[q][0].second, results[q][0].first);
+    // }
+
     // gt results
     std::vector<index_t> gt_knn = gt_neighbors_[q]; 
     if (gt_knn.size() > k) gt_knn.resize(k);  // trimming: assuming elements are ordered by distance, if > k

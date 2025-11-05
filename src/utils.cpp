@@ -190,5 +190,131 @@ void load_groundtruth(const std::string& filename, size_t& k, std::vector<std::v
   return;
 }
 
+///@brief Loading the graph from hnsw index
+/// Details:
+///   - Taking the bottom layer links only
+///   - Only getting the links, not the dataset points
+///   - saving in a linked list form: num_cols = 1 + max_degree
+///
+///@param path 
+///@param graph 
+///@param num_rows 
+///@param num_cols 
+///
+void load_graph_hnsw(std::string path, index_t*& graph, size_t& num_rows, size_t& num_cols) {
+  
+  // open the file
+  std::ifstream input_file(path, std::ios::binary);
+  if (!input_file.is_open()) {
+    throw std::runtime_error("Unable to open file: " + path);
+  }
+
+  // read the values, as done for hnsw
+  printf("Loading HNSW Graph\n");
+  {
+    size_t offsetLevel0_;
+    input_file.read((char*) &offsetLevel0_, sizeof(offsetLevel0_));
+
+    size_t max_elements_;
+    input_file.read((char*) &max_elements_, sizeof(max_elements_));
+
+    size_t cur_element_count;
+    input_file.read((char*) &cur_element_count, sizeof(cur_element_count));
+    num_rows = cur_element_count; // number of elements
+    printf(" * num_rows = %lu\n", num_rows);
+
+    size_t size_data_per_element_;
+    input_file.read((char*) &size_data_per_element_, sizeof(size_data_per_element_));
+
+    size_t label_offset_;
+    input_file.read((char*) &label_offset_, sizeof(label_offset_));
+
+    size_t offsetData_;
+    input_file.read((char*) &offsetData_, sizeof(offsetData_));
+
+    int maxlevel_;
+    input_file.read((char*) &maxlevel_, sizeof(maxlevel_));
+
+    unsigned int enterpoint_node_;
+    input_file.read((char*) &enterpoint_node_, sizeof(enterpoint_node_));
+
+    size_t maxM_;
+    input_file.read((char*) &maxM_, sizeof(maxM_));
+
+    size_t maxM0_;  // 2*M_
+    input_file.read((char*) &maxM0_, sizeof(maxM0_));
+    num_cols = 1 + maxM0_; // the linked list size: max of maxM0_ links per element
+    printf(" * num_cols = %lu\n", num_cols);
+
+    size_t M_;
+    input_file.read((char*) &M_, sizeof(M_));
+
+    double mult_;
+    input_file.read((char*) &mult_, sizeof(mult_));
+
+    size_t ef_construction_;
+    input_file.read((char*) &ef_construction_, sizeof(ef_construction_));
+
+    // so, our graph has cur_element_count rows and 1+maxM0_ columns
+    try {
+      graph = new index_t[num_rows * num_cols];
+    } catch (const std::bad_alloc& e) {
+      throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(num_rows * num_cols * sizeof(index_t)));
+    }
+
+    // size_data_per_element_ = size_links_level0_ + data_size_ + sizeof(size_t);
+    // size_links_level0_ = maxM0_ * sizeof(unsigned int) + sizeof(unsigned int);
+    // data_size_ = s->get_data_size() which is dimension*sizeof(float), but dimension is unknown
+
+    // the format of data_level0_memory_:
+    // - each row of size: size_data_per_element_
+    // - store the neighbors linkedlist first, of size size_links_level0_
+    // - then store the data vector, of size data_size_
+    // - then store the id, of size size_t
+    size_t size_links_level0_ = maxM0_ * sizeof(unsigned int) + sizeof(unsigned int);
+    size_t bytes_remaining = size_data_per_element_ - size_links_level0_;
+    size_t data_size_ = bytes_remaining - sizeof(size_t);
+
+    auto pos_start_data = input_file.tellg(); // to return to
+
+    // start by reading the labels for each point
+    std::vector<size_t> label_vec(num_rows);
+    for (size_t i = 0; i < num_rows; i++) { // this is internal id
+      input_file.seekg(size_links_level0_+data_size_, input_file.cur); // skip neighbors and label
+
+      // read the external label, add to the map
+      size_t label;
+      input_file.read(reinterpret_cast<char*>(&label), sizeof(label)); 
+      label_vec[i] = label;
+    }
+
+    // now read the links, converting internal ids to their external labels
+    input_file.seekg(pos_start_data, input_file.beg);
+    for (size_t i = 0; i < num_rows; i++) { // this is internal id
+      size_t external_i = label_vec[i];
+
+      // reading the neighbors linked list (internal id)
+      std::vector<unsigned int> tmp_vec(maxM0_+1);
+      input_file.read(reinterpret_cast<char*>(tmp_vec.data()), size_links_level0_); 
+
+      // convert to the proper labels
+      unsigned int num_neighbors = tmp_vec[0];
+      graph[external_i*num_cols] = (index_t) num_neighbors; // size of linked list
+      for (unsigned int j = 0; j < num_neighbors; j++) {
+        unsigned int internal_neighbor = tmp_vec[j+1];
+        graph[external_i*num_cols + j + 1] = (index_t) label_vec[internal_neighbor];
+      }
+
+      // skip over the data and the label
+      input_file.seekg(bytes_remaining, input_file.cur); 
+    }
+
+    // no need to read the links from the upper layer
+  }
+
+  input_file.close();
+  return;
+}; // fn load_graph_hnsw
+
 };  // namespace utils
 };  // namespace swarm

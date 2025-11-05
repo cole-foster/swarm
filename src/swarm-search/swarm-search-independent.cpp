@@ -87,7 +87,7 @@ void* thread_main_independent(void* arg) {
     // all threads wait until done
     pthread_barrier_wait(barrier);
     tStart = std::chrono::high_resolution_clock::now();
-    q = query_id.load(std::memory_order_relaxed);  // std::memory_order_relaxed);
+    q = query_id.load(std::memory_order_relaxed);
   }
 
   return nullptr;
@@ -98,7 +98,7 @@ Beam SwarmSearch::beam_search_independent_(const data_t* query, const std::vecto
                                            TagArray& visited_list, std::atomic<uint>& tally) const {
   visited_list.reset();
 
-  size_t max_beam_size = std::max(beam_width_, k_);
+  size_t max_beam_size = std::max(std::max(beam_width_, k_), max_beam_width_);
   Beam beam(max_beam_size);
 
   // First examine the start nodes
@@ -112,10 +112,28 @@ Beam SwarmSearch::beam_search_independent_(const data_t* query, const std::vecto
   bool flag_tallied = false;
   size_t num_steps = 1;  // counting the start nodes as a step :)
   while (++num_steps <= max_steps_) {
-
-    // stopping criteria: all nodes in the beam have been explored
     size_t next_beam_pos = beam.get_next_and_mark();
-    if (next_beam_pos >= beam.size() || next_beam_pos >= beam_width_) break;
+    
+    // stopping criteria: if nothing left to explore
+    if (next_beam_pos >= beam.size()) 
+      break;
+
+    // stopping criteria: explored all nodes in the beam
+    if (max_tally_ == 0) {
+      if (next_beam_pos >= beam_width_) break;
+    } 
+    // stopping criteria: continue until all searches are satisfied
+    else {
+
+      // if the minimum beam size has been exceeded, signal to others but continue
+      if (!flag_tallied && next_beam_pos >= beam_width_) {
+        flag_tallied = true;
+        tally.fetch_add(1, std::memory_order_relaxed);
+      }
+
+      // if the max_tally has been reached, stop
+      if (tally.load(std::memory_order_relaxed) >= max_tally_) break;
+    } 
 
     // explore this node
     const Candidate& current_candidate = *beam.at(next_beam_pos);

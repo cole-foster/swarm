@@ -124,7 +124,7 @@ class SwarmSearch {
   ~SwarmSearch();
 
   // set search-time parameters
-  void set_params(size_t k, size_t beam_width, size_t max_steps = 10000);
+  void set_params(size_t k, size_t beam_width, size_t max_tally = 0, size_t max_steps = 10000);
 
   // search functions
   void search_independent(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
@@ -183,6 +183,7 @@ class SwarmSearch {
   // search time params
   size_t k_{1};
   size_t beam_width_{1};
+  size_t max_beam_width_{100};
   size_t max_steps_{1000};
   size_t max_tally_{1};  // tied to the number of threads
   std::vector<std::vector<index_t>> start_nodes_{};

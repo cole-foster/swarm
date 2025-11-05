@@ -1,30 +1,13 @@
 #pragma once
 ///@file distances.hpp
 ///@author Cole Foster (cole_foster@brown.edu)
-///@brief 
+///@brief
 ///@version 0.1
 ///@date 2025-10-22
 ///
 ///@copyright Copyright (c) 2025
 
 #include <string>
-
-namespace swarm {
-
-enum struct DistanceType {
-  L2,
-  IP
-}; // enum struct DistanceType
-inline std::string to_string(DistanceType color) {
-  switch (color) {
-    case DistanceType::L2:
-      return "L2";
-    case DistanceType::IP:
-      return "IP";
-    default:
-      return "unknown";
-  }
-}
 
 /*
 |=======================================================================================================================
@@ -144,8 +127,10 @@ static bool AVX512Capable() {
 }
 #endif
 
+namespace swarm {
+
 template <typename MTYPE>
-using DISTFUNC = MTYPE (*)(const void *, const void *, const void *);
+using DISTFUNC = MTYPE (*)(const void*, const void*, const void*);
 
 namespace distances {
 
@@ -157,7 +142,7 @@ class SpaceInterface {
 
   virtual DISTFUNC<MTYPE> get_dist_func() = 0;
 
-  virtual void *get_dist_func_param() = 0;
+  virtual void* get_dist_func_param() = 0;
 
   virtual ~SpaceInterface() {}
 };
@@ -172,10 +157,10 @@ class SpaceInterface {
 |=======================================================================================================================
 */
 
-static float L2Sqr(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
-  float *pVect1 = (float *)pVect1v;
-  float *pVect2 = (float *)pVect2v;
-  size_t qty = *((size_t *)qty_ptr);
+static float L2Sqr(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
+  float* pVect1 = (float*)pVect1v;
+  float* pVect2 = (float*)pVect2v;
+  size_t qty = *((size_t*)qty_ptr);
 
   float res = 0;
   for (size_t i = 0; i < qty; i++) {
@@ -191,14 +176,14 @@ static float L2Sqr(const void *pVect1v, const void *pVect2v, const void *qty_ptr
 #if defined(USE_AVX512)
 
 // Favor using AVX512 if available.
-static float L2SqrSIMD16ExtAVX512(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
-  float *pVect1 = (float *)pVect1v;
-  float *pVect2 = (float *)pVect2v;
-  size_t qty = *((size_t *)qty_ptr);
+static float L2SqrSIMD16ExtAVX512(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
+  float* pVect1 = (float*)pVect1v;
+  float* pVect2 = (float*)pVect2v;
+  size_t qty = *((size_t*)qty_ptr);
   float PORTABLE_ALIGN64 TmpRes[16];
   size_t qty16 = qty >> 4;
 
-  const float *pEnd1 = pVect1 + (qty16 << 4);
+  const float* pEnd1 = pVect1 + (qty16 << 4);
 
   __m512 diff, v1, v2;
   __m512 sum = _mm512_set1_ps(0);
@@ -224,14 +209,14 @@ static float L2SqrSIMD16ExtAVX512(const void *pVect1v, const void *pVect2v, cons
 #if defined(USE_AVX)
 
 // Favor using AVX if available.
-static float L2SqrSIMD16ExtAVX(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
-  float *pVect1 = (float *)pVect1v;
-  float *pVect2 = (float *)pVect2v;
-  size_t qty = *((size_t *)qty_ptr);
+static float L2SqrSIMD16ExtAVX(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
+  float* pVect1 = (float*)pVect1v;
+  float* pVect2 = (float*)pVect2v;
+  size_t qty = *((size_t*)qty_ptr);
   float PORTABLE_ALIGN32 TmpRes[8];
   size_t qty16 = qty >> 4;
 
-  const float *pEnd1 = pVect1 + (qty16 << 4);
+  const float* pEnd1 = pVect1 + (qty16 << 4);
 
   __m256 diff, v1, v2;
   __m256 sum = _mm256_set1_ps(0);
@@ -260,14 +245,14 @@ static float L2SqrSIMD16ExtAVX(const void *pVect1v, const void *pVect2v, const v
 
 #if defined(USE_SSE)
 
-static float L2SqrSIMD16ExtSSE(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
-  float *pVect1 = (float *)pVect1v;
-  float *pVect2 = (float *)pVect2v;
-  size_t qty = *((size_t *)qty_ptr);
+static float L2SqrSIMD16ExtSSE(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
+  float* pVect1 = (float*)pVect1v;
+  float* pVect2 = (float*)pVect2v;
+  size_t qty = *((size_t*)qty_ptr);
   float PORTABLE_ALIGN32 TmpRes[8];
   size_t qty16 = qty >> 4;
 
-  const float *pEnd1 = pVect1 + (qty16 << 4);
+  const float* pEnd1 = pVect1 + (qty16 << 4);
 
   __m128 diff, v1, v2;
   __m128 sum = _mm_set1_ps(0);
@@ -311,12 +296,12 @@ static float L2SqrSIMD16ExtSSE(const void *pVect1v, const void *pVect2v, const v
 #if defined(USE_SSE) || defined(USE_AVX) || defined(USE_AVX512)
 static DISTFUNC<float> L2SqrSIMD16Ext = L2SqrSIMD16ExtSSE;
 
-static float L2SqrSIMD16ExtResiduals(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
-  size_t qty = *((size_t *)qty_ptr);
+static float L2SqrSIMD16ExtResiduals(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
+  size_t qty = *((size_t*)qty_ptr);
   size_t qty16 = qty >> 4 << 4;
   float res = L2SqrSIMD16Ext(pVect1v, pVect2v, &qty16);
-  float *pVect1 = (float *)pVect1v + qty16;
-  float *pVect2 = (float *)pVect2v + qty16;
+  float* pVect1 = (float*)pVect1v + qty16;
+  float* pVect2 = (float*)pVect2v + qty16;
 
   size_t qty_left = qty - qty16;
   float res_tail = L2Sqr(pVect1, pVect2, &qty_left);
@@ -325,15 +310,15 @@ static float L2SqrSIMD16ExtResiduals(const void *pVect1v, const void *pVect2v, c
 #endif
 
 #if defined(USE_SSE)
-static float L2SqrSIMD4Ext(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
+static float L2SqrSIMD4Ext(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
   float PORTABLE_ALIGN32 TmpRes[8];
-  float *pVect1 = (float *)pVect1v;
-  float *pVect2 = (float *)pVect2v;
-  size_t qty = *((size_t *)qty_ptr);
+  float* pVect1 = (float*)pVect1v;
+  float* pVect2 = (float*)pVect2v;
+  size_t qty = *((size_t*)qty_ptr);
 
   size_t qty4 = qty >> 2;
 
-  const float *pEnd1 = pVect1 + (qty4 << 2);
+  const float* pEnd1 = pVect1 + (qty4 << 2);
 
   __m128 diff, v1, v2;
   __m128 sum = _mm_set1_ps(0);
@@ -350,15 +335,15 @@ static float L2SqrSIMD4Ext(const void *pVect1v, const void *pVect2v, const void 
   return TmpRes[0] + TmpRes[1] + TmpRes[2] + TmpRes[3];
 }
 
-static float L2SqrSIMD4ExtResiduals(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
-  size_t qty = *((size_t *)qty_ptr);
+static float L2SqrSIMD4ExtResiduals(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
+  size_t qty = *((size_t*)qty_ptr);
   size_t qty4 = qty >> 2 << 2;
 
   float res = L2SqrSIMD4Ext(pVect1v, pVect2v, &qty4);
   size_t qty_left = qty - qty4;
 
-  float *pVect1 = (float *)pVect1v + qty4;
-  float *pVect2 = (float *)pVect2v + qty4;
+  float* pVect1 = (float*)pVect1v + qty4;
+  float* pVect2 = (float*)pVect2v + qty4;
   float res_tail = L2Sqr(pVect1, pVect2, &qty_left);
 
   return (res + res_tail);
@@ -375,7 +360,7 @@ class L2Space : public SpaceInterface<float> {
     fstdistfunc_ = L2Sqr;
 
 #if defined(USE_SSE) || defined(USE_AVX) || defined(USE_AVX512)
-      // printf(" * using SSE / AVX / AVX512\n");
+    // printf(" * using SSE / AVX / AVX512\n");
 
   #if defined(USE_AVX512)
     // printf(" * Capable of AVX512\n");
@@ -409,16 +394,16 @@ class L2Space : public SpaceInterface<float> {
 
   DISTFUNC<float> get_dist_func() { return fstdistfunc_; }
 
-  void *get_dist_func_param() { return &dim_; }
+  void* get_dist_func_param() { return &dim_; }
 
   ~L2Space() {}
 };
 
-static int L2SqrI4x(const void *__restrict pVect1, const void *__restrict pVect2, const void *__restrict qty_ptr) {
-  size_t qty = *((size_t *)qty_ptr);
+static int L2SqrI4x(const void* __restrict pVect1, const void* __restrict pVect2, const void* __restrict qty_ptr) {
+  size_t qty = *((size_t*)qty_ptr);
   int res = 0;
-  unsigned char *a = (unsigned char *)pVect1;
-  unsigned char *b = (unsigned char *)pVect2;
+  unsigned char* a = (unsigned char*)pVect1;
+  unsigned char* b = (unsigned char*)pVect2;
 
   qty = qty >> 2;
   for (size_t i = 0; i < qty; i++) {
@@ -438,11 +423,11 @@ static int L2SqrI4x(const void *__restrict pVect1, const void *__restrict pVect2
   return (res);
 }
 
-static int L2SqrI(const void *__restrict pVect1, const void *__restrict pVect2, const void *__restrict qty_ptr) {
-  size_t qty = *((size_t *)qty_ptr);
+static int L2SqrI(const void* __restrict pVect1, const void* __restrict pVect2, const void* __restrict qty_ptr) {
+  size_t qty = *((size_t*)qty_ptr);
   int res = 0;
-  unsigned char *a = (unsigned char *)pVect1;
-  unsigned char *b = (unsigned char *)pVect2;
+  unsigned char* a = (unsigned char*)pVect1;
+  unsigned char* b = (unsigned char*)pVect2;
 
   for (size_t i = 0; i < qty; i++) {
     res += ((*a) - (*b)) * ((*a) - (*b));
@@ -482,7 +467,7 @@ class L2SpaceI : public SpaceInterface<int> {
 
   DISTFUNC<int> get_dist_func() { return fstdistfunc_; }
 
-  void *get_dist_func_param() { return &dim_; }
+  void* get_dist_func_param() { return &dim_; }
 
   ~L2SpaceI() {}
 };
@@ -497,33 +482,33 @@ class L2SpaceI : public SpaceInterface<int> {
 |=======================================================================================================================
 */
 
-static float InnerProduct(const void *pVect1, const void *pVect2, const void *qty_ptr) {
-  size_t qty = *((size_t *)qty_ptr);
+static float InnerProduct(const void* pVect1, const void* pVect2, const void* qty_ptr) {
+  size_t qty = *((size_t*)qty_ptr);
   float res = 0;
   for (unsigned i = 0; i < qty; i++) {
-    res += ((float *)pVect1)[i] * ((float *)pVect2)[i];
+    res += ((float*)pVect1)[i] * ((float*)pVect2)[i];
   }
   return res;
 }
 
-static float InnerProductDistance(const void *pVect1, const void *pVect2, const void *qty_ptr) {
+static float InnerProductDistance(const void* pVect1, const void* pVect2, const void* qty_ptr) {
   return 1.0f - InnerProduct(pVect1, pVect2, qty_ptr);
 }
 
 #if defined(USE_AVX)
 
 // Favor using AVX if available.
-static float InnerProductSIMD4ExtAVX(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
+static float InnerProductSIMD4ExtAVX(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
   float PORTABLE_ALIGN32 TmpRes[8];
-  float *pVect1 = (float *)pVect1v;
-  float *pVect2 = (float *)pVect2v;
-  size_t qty = *((size_t *)qty_ptr);
+  float* pVect1 = (float*)pVect1v;
+  float* pVect2 = (float*)pVect2v;
+  size_t qty = *((size_t*)qty_ptr);
 
   size_t qty16 = qty / 16;
   size_t qty4 = qty / 4;
 
-  const float *pEnd1 = pVect1 + 16 * qty16;
-  const float *pEnd2 = pVect1 + 4 * qty4;
+  const float* pEnd1 = pVect1 + 16 * qty16;
+  const float* pEnd2 = pVect1 + 4 * qty4;
 
   __m256 sum256 = _mm256_set1_ps(0);
 
@@ -559,7 +544,7 @@ static float InnerProductSIMD4ExtAVX(const void *pVect1v, const void *pVect2v, c
   return sum;
 }
 
-static float InnerProductDistanceSIMD4ExtAVX(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
+static float InnerProductDistanceSIMD4ExtAVX(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
   return 1.0f - InnerProductSIMD4ExtAVX(pVect1v, pVect2v, qty_ptr);
 }
 
@@ -567,17 +552,17 @@ static float InnerProductDistanceSIMD4ExtAVX(const void *pVect1v, const void *pV
 
 #if defined(USE_SSE)
 
-static float InnerProductSIMD4ExtSSE(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
+static float InnerProductSIMD4ExtSSE(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
   float PORTABLE_ALIGN32 TmpRes[8];
-  float *pVect1 = (float *)pVect1v;
-  float *pVect2 = (float *)pVect2v;
-  size_t qty = *((size_t *)qty_ptr);
+  float* pVect1 = (float*)pVect1v;
+  float* pVect2 = (float*)pVect2v;
+  size_t qty = *((size_t*)qty_ptr);
 
   size_t qty16 = qty / 16;
   size_t qty4 = qty / 4;
 
-  const float *pEnd1 = pVect1 + 16 * qty16;
-  const float *pEnd2 = pVect1 + 4 * qty4;
+  const float* pEnd1 = pVect1 + 16 * qty16;
+  const float* pEnd2 = pVect1 + 4 * qty4;
 
   __m128 v1, v2;
   __m128 sum_prod = _mm_set1_ps(0);
@@ -622,7 +607,7 @@ static float InnerProductSIMD4ExtSSE(const void *pVect1v, const void *pVect2v, c
   return sum;
 }
 
-static float InnerProductDistanceSIMD4ExtSSE(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
+static float InnerProductDistanceSIMD4ExtSSE(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
   return 1.0f - InnerProductSIMD4ExtSSE(pVect1v, pVect2v, qty_ptr);
 }
 
@@ -630,15 +615,15 @@ static float InnerProductDistanceSIMD4ExtSSE(const void *pVect1v, const void *pV
 
 #if defined(USE_AVX512)
 
-static float InnerProductSIMD16ExtAVX512(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
+static float InnerProductSIMD16ExtAVX512(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
   // float PORTABLE_ALIGN64 TmpRes[16];
-  float *pVect1 = (float *)pVect1v;
-  float *pVect2 = (float *)pVect2v;
-  size_t qty = *((size_t *)qty_ptr);
+  float* pVect1 = (float*)pVect1v;
+  float* pVect2 = (float*)pVect2v;
+  size_t qty = *((size_t*)qty_ptr);
 
   size_t qty16 = qty / 16;
 
-  const float *pEnd1 = pVect1 + 16 * qty16;
+  const float* pEnd1 = pVect1 + 16 * qty16;
 
   __m512 sum512 = _mm512_set1_ps(0);
 
@@ -683,7 +668,7 @@ static float InnerProductSIMD16ExtAVX512(const void *pVect1v, const void *pVect2
   return sum;
 }
 
-static float InnerProductDistanceSIMD16ExtAVX512(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
+static float InnerProductDistanceSIMD16ExtAVX512(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
   return 1.0f - InnerProductSIMD16ExtAVX512(pVect1v, pVect2v, qty_ptr);
 }
 
@@ -691,15 +676,15 @@ static float InnerProductDistanceSIMD16ExtAVX512(const void *pVect1v, const void
 
 #if defined(USE_AVX)
 
-static float InnerProductSIMD16ExtAVX(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
+static float InnerProductSIMD16ExtAVX(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
   float PORTABLE_ALIGN32 TmpRes[8];
-  float *pVect1 = (float *)pVect1v;
-  float *pVect2 = (float *)pVect2v;
-  size_t qty = *((size_t *)qty_ptr);
+  float* pVect1 = (float*)pVect1v;
+  float* pVect2 = (float*)pVect2v;
+  size_t qty = *((size_t*)qty_ptr);
 
   size_t qty16 = qty / 16;
 
-  const float *pEnd1 = pVect1 + 16 * qty16;
+  const float* pEnd1 = pVect1 + 16 * qty16;
 
   __m256 sum256 = _mm256_set1_ps(0);
 
@@ -725,7 +710,7 @@ static float InnerProductSIMD16ExtAVX(const void *pVect1v, const void *pVect2v, 
   return sum;
 }
 
-static float InnerProductDistanceSIMD16ExtAVX(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
+static float InnerProductDistanceSIMD16ExtAVX(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
   return 1.0f - InnerProductSIMD16ExtAVX(pVect1v, pVect2v, qty_ptr);
 }
 
@@ -733,15 +718,15 @@ static float InnerProductDistanceSIMD16ExtAVX(const void *pVect1v, const void *p
 
 #if defined(USE_SSE)
 
-static float InnerProductSIMD16ExtSSE(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
+static float InnerProductSIMD16ExtSSE(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
   float PORTABLE_ALIGN32 TmpRes[8];
-  float *pVect1 = (float *)pVect1v;
-  float *pVect2 = (float *)pVect2v;
-  size_t qty = *((size_t *)qty_ptr);
+  float* pVect1 = (float*)pVect1v;
+  float* pVect2 = (float*)pVect2v;
+  size_t qty = *((size_t*)qty_ptr);
 
   size_t qty16 = qty / 16;
 
-  const float *pEnd1 = pVect1 + 16 * qty16;
+  const float* pEnd1 = pVect1 + 16 * qty16;
 
   __m128 v1, v2;
   __m128 sum_prod = _mm_set1_ps(0);
@@ -777,7 +762,7 @@ static float InnerProductSIMD16ExtSSE(const void *pVect1v, const void *pVect2v, 
   return sum;
 }
 
-static float InnerProductDistanceSIMD16ExtSSE(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
+static float InnerProductDistanceSIMD16ExtSSE(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
   return 1.0f - InnerProductSIMD16ExtSSE(pVect1v, pVect2v, qty_ptr);
 }
 
@@ -789,27 +774,27 @@ static DISTFUNC<float> InnerProductSIMD4Ext = InnerProductSIMD4ExtSSE;
 static DISTFUNC<float> InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtSSE;
 static DISTFUNC<float> InnerProductDistanceSIMD4Ext = InnerProductDistanceSIMD4ExtSSE;
 
-static float InnerProductDistanceSIMD16ExtResiduals(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
-  size_t qty = *((size_t *)qty_ptr);
+static float InnerProductDistanceSIMD16ExtResiduals(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
+  size_t qty = *((size_t*)qty_ptr);
   size_t qty16 = qty >> 4 << 4;
   float res = InnerProductSIMD16Ext(pVect1v, pVect2v, &qty16);
-  float *pVect1 = (float *)pVect1v + qty16;
-  float *pVect2 = (float *)pVect2v + qty16;
+  float* pVect1 = (float*)pVect1v + qty16;
+  float* pVect2 = (float*)pVect2v + qty16;
 
   size_t qty_left = qty - qty16;
   float res_tail = InnerProduct(pVect1, pVect2, &qty_left);
   return 1.0f - (res + res_tail);
 }
 
-static float InnerProductDistanceSIMD4ExtResiduals(const void *pVect1v, const void *pVect2v, const void *qty_ptr) {
-  size_t qty = *((size_t *)qty_ptr);
+static float InnerProductDistanceSIMD4ExtResiduals(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
+  size_t qty = *((size_t*)qty_ptr);
   size_t qty4 = qty >> 2 << 2;
 
   float res = InnerProductSIMD4Ext(pVect1v, pVect2v, &qty4);
   size_t qty_left = qty - qty4;
 
-  float *pVect1 = (float *)pVect1v + qty4;
-  float *pVect2 = (float *)pVect2v + qty4;
+  float* pVect1 = (float*)pVect1v + qty4;
+  float* pVect2 = (float*)pVect2v + qty4;
   float res_tail = InnerProduct(pVect1, pVect2, &qty_left);
 
   return 1.0f - (res + res_tail);
@@ -881,13 +866,10 @@ class InnerProductSpace : public SpaceInterface<float> {
 
   DISTFUNC<float> get_dist_func() { return fstdistfunc_; }
 
-  void *get_dist_func_param() { return &dim_; }
+  void* get_dist_func_param() { return &dim_; }
 
   ~InnerProductSpace() {}
 };
 
 };  // namespace distances
-}; // namespace swarm
-
-
-
+};  // namespace swarm

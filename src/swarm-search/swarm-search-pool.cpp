@@ -22,23 +22,6 @@ SwarmSearchContext::SwarmSearchContext(const SwarmSearch* searcher, SwarmSearchT
   visited_list_ = new TagArray(searcher->get_dataset_size());
 }
 
-// Define BeamSearchContext constructor after BeamSearch is complete
-// SwarmSearchContext::SwarmSearchContext(const SwarmSearch* searcher, SwarmSearchThreadPool* thread_pool,
-//                                        size_t thread_id, size_t team_id, TagArrayShared* shared_list,
-//                                        pthread_mutex_t* mutex, pthread_barrier_t* barrier, std::atomic<uint>*
-//                                        query_id, std::priority_queue<pair_t>* queue)
-//     : searcher_(searcher),
-//       thread_pool_(thread_pool),
-//       thread_id_(thread_id),
-//       team_id_(team_id),
-//       shared_list_(shared_list),
-//       mutex_(mutex),
-//       barrier_(barrier),
-//       query_id_(query_id),
-//       queue_(queue) {
-//   visited_list_ = new TagArray(searcher->get_dataset_size());
-// }
-
 // MARK: POOL
 
 SwarmSearchThreadPool::SwarmSearchThreadPool(const SwarmSearch* searcher, size_t num_threads_per_team, size_t num_teams)
@@ -65,6 +48,7 @@ SwarmSearchThreadPool::SwarmSearchThreadPool(const SwarmSearch* searcher, size_t
     while (!team_queue_[team_id].empty()) team_queue_[team_id].pop();
     team_tally_[team_id].store(0);
   }
+  
 
   // create the context for each worker
   thread_info_.clear();

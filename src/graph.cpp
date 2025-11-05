@@ -18,20 +18,24 @@ Graph::Graph(size_t dataset_size, size_t max_degree) {
   init_graph(dataset_size, max_degree);
 };
 
-Graph::Graph(std::string graph_name, std::string path) {
-  load(graph_name, path);
+Graph::Graph(std::string path) {
+  load(path);
 };
 
 // load a specific type of graph from file
-void Graph::load(std::string graph_name, std::string path) {
+void Graph::load(std::string path) {
   clear();
 
-  graph_name_ = graph_name;
-  if (graph_name_ == "") {
+  graph_name_ = to_GraphName(utils::get_filename(path));
+  printf("Loading graph type: %s\n", to_string(graph_name_).c_str());
+  if (graph_name_ == GraphName::custom) {
     utils::load_graph_fixed_degree(path, graph_, dataset_size_, graph_stride_);
     max_degree_ = graph_stride_ - 1;
+  } else if (graph_name_ == GraphName::hnsw) {
+    utils::load_graph_hnsw(path, graph_, dataset_size_, graph_stride_);
+    max_degree_ = graph_stride_ - 1;
   } else {
-    throw std::runtime_error("Unknown graph_name specified: " + graph_name_);
+    throw std::runtime_error("Unknown graph_name specified: " + to_string(graph_name_));
   }
 }
 
@@ -47,7 +51,7 @@ void Graph::init_graph(size_t dataset_size, size_t max_degree) {
   dataset_size_ = dataset_size;
   max_degree_ = max_degree;
   graph_stride_ = max_degree_ + 1;
-  graph_name_ = "init";
+  graph_name_ = GraphName::custom;
 
   // initialize the graph in memory
   try {

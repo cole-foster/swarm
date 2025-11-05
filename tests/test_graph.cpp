@@ -70,11 +70,11 @@ TEST_CASE("save and load graph roundtrip") {
   g.set_neighbors(1, {0, 2, 3});
 
   // Save to a temp file
-  std::string path = std::string("/tmp/test_graph_") + std::to_string(::getpid()) + ".u32bin";
+  std::string path = std::string("/tmp/test_graph_") + std::to_string(::getpid()) + ".graph";
   g.save(path);
 
   // Load
-  Graph g2(std::string(""), path);  // empty graph_name means raw file per graph.cpp
+  Graph g2(path);  // empty graph_name means raw file per graph.cpp
 
   auto n0 = g2.get_neighbors(0);
   auto n1 = g2.get_neighbors(1);
