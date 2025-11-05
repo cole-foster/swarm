@@ -9,7 +9,6 @@
 ///
 
 #include <chrono>
-
 #include <swarm/swarm-search.hpp>
 #include <swarm/utils.hpp>
 
@@ -60,7 +59,6 @@ void* thread_main_independent(void* arg) {
   tStart = std::chrono::high_resolution_clock::now();
   uint q = query_id.load(std::memory_order_relaxed);
   while (q < pool.num_queries_) {
-
     // perform the search over the graph
     auto beam = searcher.beam_search_independent_((*pool.queries_)[q], start_nodes, visited_list, team_tally);
 
@@ -98,12 +96,19 @@ Beam SwarmSearch::beam_search_independent_(const data_t* query, const std::vecto
                                            TagArray& visited_list, std::atomic<uint>& tally) const {
   visited_list.reset();
 
+#ifdef _RECORD_METRICS
+  size_t local_distances = 0;
+#endif
+
   size_t max_beam_size = std::max(std::max(beam_width_, k_), max_beam_width_);
   Beam beam(max_beam_size);
 
   // First examine the start nodes
   for (const index_t& start_node : start_nodes) {
     float dist = compute_distance_(query, start_node);
+#ifdef _RECORD_METRICS
+    local_distances++;
+#endif
     visited_list.insert(start_node);
     beam.insert(start_node, dist);
   }
@@ -113,18 +118,16 @@ Beam SwarmSearch::beam_search_independent_(const data_t* query, const std::vecto
   size_t num_steps = 1;  // counting the start nodes as a step :)
   while (++num_steps <= max_steps_) {
     size_t next_beam_pos = beam.get_next_and_mark();
-    
+
     // stopping criteria: if nothing left to explore
-    if (next_beam_pos >= beam.size()) 
-      break;
+    if (next_beam_pos >= beam.size()) break;
 
     // stopping criteria: explored all nodes in the beam
     if (max_tally_ == 0) {
       if (next_beam_pos >= beam_width_) break;
-    } 
+    }
     // stopping criteria: continue until all searches are satisfied
     else {
-
       // if the minimum beam size has been exceeded, signal to others but continue
       if (!flag_tallied && next_beam_pos >= beam_width_) {
         flag_tallied = true;
@@ -133,7 +136,7 @@ Beam SwarmSearch::beam_search_independent_(const data_t* query, const std::vecto
 
       // if the max_tally has been reached, stop
       if (tally.load(std::memory_order_relaxed) >= max_tally_) break;
-    } 
+    }
 
     // explore this node
     const Candidate& current_candidate = *beam.at(next_beam_pos);
@@ -151,9 +154,17 @@ Beam SwarmSearch::beam_search_independent_(const data_t* query, const std::vecto
 
       // add to the beam (if applicable)
       float neighbor_dist = compute_distance_(query, neighbor_node);
+#ifdef _RECORD_METRICS
+      local_distances++;
+#endif
       beam.insert(neighbor_node, neighbor_dist);
     }
   }
+
+#ifdef _RECORD_METRICS
+  metrics_hops_.fetch_add(num_steps-1);
+  metrics_distance_computations_.fetch_add(local_distances);
+#endif
 
   beam.resize(k_);
   return beam;

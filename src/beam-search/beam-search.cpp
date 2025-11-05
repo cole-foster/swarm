@@ -20,19 +20,17 @@ namespace swarm {
 
 BeamSearch::BeamSearch(const Dataset* dataset, const Graph* graph)
     : dataset_(dataset), dataset_size_(dataset->get_dataset_size()), graph_(graph) {
+
   // set several random start nodes equal to the degree
-  srand(4);
-  size_t graph_degree = graph_->get_degree();
-  start_nodes_.resize(graph_degree);
-  for (size_t i = 0; i < graph_degree; i++) {
-    start_nodes_[i] = rand() % dataset_size_;
-  }
+  start_node_selector_ = new StartNodes(graph_);
+  start_nodes_ = start_node_selector_->select_random(graph->get_degree(), 0);
 
   // initialize the visited list
   visited_list_ = new TagArray(dataset_size_);
 }
 
 BeamSearch::~BeamSearch() {
+  if (start_node_selector_) delete start_node_selector_;
   if (visited_list_) delete visited_list_;
   kill_threads();
 }

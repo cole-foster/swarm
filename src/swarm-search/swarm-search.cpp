@@ -18,18 +18,15 @@ SwarmSearch::SwarmSearch(const Dataset* dataset, const Graph* graph)
     : dataset_(dataset), dataset_size_(dataset->get_dataset_size()), graph_(graph) {
   
   // set several random start nodes equal to the degree
-  srand(4);
-  size_t graph_degree = graph_->get_degree();
+  start_node_selector_ = new StartNodes(graph_);
   start_nodes_.resize(MAX_CORES);
-  for (size_t t = 0; t < MAX_CORES; t++) {
-    start_nodes_[t].resize(graph_degree);
-    for (size_t i = 0; i < graph_degree; i++) {
-      start_nodes_[t][i] = rand() % dataset_size_;
-    }
+  for (size_t c = 0; c < MAX_CORES; c++) {
+    start_nodes_[c] = start_node_selector_->select_random(graph->get_degree(), c);
   }
 }
 
 SwarmSearch::~SwarmSearch() {
+  if (start_node_selector_) delete start_node_selector_;
   kill_threads();
 }
 

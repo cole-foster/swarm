@@ -19,7 +19,7 @@ namespace swarm {
 class Eval {
  public:
 
-  Eval(Dataset* dataset) : dataset_(dataset), dataset_name_(dataset->get_dataset_name()) {};
+  Eval(const Dataset* dataset) : dataset_(dataset), dataset_name_(dataset->get_dataset_name()) {};
   ~Eval() {
     if (queries_) delete[] queries_;
   }

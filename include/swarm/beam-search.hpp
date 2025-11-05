@@ -11,6 +11,7 @@
 #include <swarm/common.hpp>
 #include <swarm/dataset.hpp>
 #include <swarm/graph.hpp>
+#include <swarm/start-nodes.hpp>
 #include <swarm/list.hpp>
 
 #include <atomic>
@@ -142,12 +143,13 @@ class BeamSearch {
 
   // graph
   const Graph* graph_{nullptr};  // non-owning view, cannot change graph
+  StartNodes* start_node_selector_{nullptr};  // owning view
+  std::vector<index_t> start_nodes_{};
 
   // search time params
   size_t k_{1};
   size_t beam_width_{1};
   size_t max_steps_{1000};
-  std::vector<index_t> start_nodes_{};
   TagArray* visited_list_{nullptr};
 
   // threads

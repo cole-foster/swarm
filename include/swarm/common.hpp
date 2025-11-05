@@ -8,6 +8,8 @@
 ///@copyright Copyright (c) 2025
 ///
 
+#define _RECORD_METRICS
+
 #include <cstdint>
 #include <stdexcept>
 #include <limits>
@@ -28,6 +30,8 @@ namespace swarm {
 
 
     constexpr const uint MAX_CORES = 64;
+
+    constexpr size_t DEFAULT_START_NODE_SEED = 3;
 
 
 

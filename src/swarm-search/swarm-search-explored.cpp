@@ -98,12 +98,19 @@ Beam SwarmSearch::beam_search_explored_(const data_t* query, const std::vector<i
                                         std::atomic<uint>& tally) const {
   visited_list.reset();
 
+#ifdef _RECORD_METRICS
+  size_t local_distances = 0;
+#endif
+
   size_t max_beam_size = std::max(std::max(beam_width_, k_), max_beam_width_);
   Beam beam(max_beam_size);
 
   // First examine the start nodes
   for (const index_t& start_node : start_nodes) {
     float dist = compute_distance_(query, start_node);
+#ifdef _RECORD_METRICS
+    local_distances++;
+#endif
     visited_list.insert(start_node);
     beam.insert(start_node, dist);
   }
@@ -154,9 +161,17 @@ Beam SwarmSearch::beam_search_explored_(const data_t* query, const std::vector<i
 
       // compute distance
       float neighbor_dist = compute_distance_(query, neighbor_node);
+#ifdef _RECORD_METRICS
+      local_distances++;
+#endif
       beam.insert(neighbor_node, neighbor_dist);
     }
   }
+
+#ifdef _RECORD_METRICS
+  metrics_hops_.fetch_add(num_steps-1);
+  metrics_distance_computations_.fetch_add(local_distances);
+#endif
 
   beam.resize(k_);
   return beam;

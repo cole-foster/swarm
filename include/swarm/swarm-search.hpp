@@ -16,6 +16,7 @@
 #include <swarm/common.hpp>
 #include <swarm/dataset.hpp>
 #include <swarm/graph.hpp>
+#include <swarm/start-nodes.hpp>
 #include <swarm/list.hpp>
 #include <swarm/queue.hpp>
 
@@ -151,9 +152,18 @@ class SwarmSearch {
                             TagArrayShared& list_shared, std::atomic<uint>& tally) const;
 
   // getters
-  size_t get_dataset_size() const { return dataset_size_; }
-  size_t get_k() const { return k_; }
-  const std::vector<index_t>* get_start_nodes(size_t id) const { return &start_nodes_[id]; }
+  inline size_t get_dataset_size() const { return dataset_size_; }
+  inline size_t get_k() const { return k_; }
+  inline const std::vector<index_t>* get_start_nodes(size_t id) const { return &start_nodes_[id]; }
+  inline void set_start_nodes(size_t id, const std::vector<index_t>& nodes) { 
+    if (id >= MAX_CORES) throw std::runtime_error("invalid id for setting start nodes");
+    start_nodes_[id] = nodes;
+    return;
+  }
+
+  // metrics
+  mutable std::atomic<size_t> metrics_hops_{0};
+  mutable std::atomic<size_t> metrics_distance_computations_{0};
 
  private:
   // dataset
@@ -175,6 +185,8 @@ class SwarmSearch {
 
   // graph
   const Graph* graph_{nullptr};  // non-owning view, cannot change graph
+  StartNodes* start_node_selector_{nullptr};  // owning view
+  std::vector<std::vector<index_t>> start_nodes_{};
 
   inline index_t* get_neighbors_(index_t index, index_t& num_neighbors) const {
     return graph_->get_neighbors(index, num_neighbors);
@@ -186,7 +198,6 @@ class SwarmSearch {
   size_t max_beam_width_{100};
   size_t max_steps_{1000};
   size_t max_tally_{1};  // tied to the number of threads
-  std::vector<std::vector<index_t>> start_nodes_{};
 
   // threads
   size_t num_threads_per_team_{0};
