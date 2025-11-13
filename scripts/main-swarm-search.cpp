@@ -5,31 +5,40 @@
 #include <chrono>
 #include <fstream>
 #include <vector>
+#include <CLI11.hpp>
 
 #include <swarm/eval.hpp>
 #include <swarm/swarm-search.hpp>
 using namespace swarm;
 
 int main(int argc, char** argv) {
-
-  size_t num_threads_per_team = 1;
-  if (argc > 1) num_threads_per_team = std::atoi(argv[1]);
-  size_t num_teams = 1;
-  if (argc > 2) num_teams = std::atoi(argv[2]);
-  std::string search_type = "v";
-  if (argc > 3) search_type = std::string(argv[3]); // i: independent, e: explored, b: beam, v:visited
-  size_t k = 1;
-  if (argc > 4) k = std::atoi(argv[4]);
-  size_t max_tally = 0;
-  if (argc > 5) max_tally = std::atoi(argv[5]);
+  CLI::App app{"evaluating swarm search"};
+  argv = app.ensure_utf8(argv);
 
   // this will be the input
   DatasetName dataset_name = DatasetName::MSSPACEV1M;
   std::string dataset_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/spacev1b_base.i8bin.crop_nb_1000000";
   std::string queries_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/query.i8bin";
   std::string gt_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/msspacev-gt-1M";
-  std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-48-e-800.graph";
-  // std::string graph_path = "/users/cfoste18/scratch/ICDE/graph-MSSPACEV1M-d-64.bin";
+  // std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-48-e-800.graph";
+  std::string graph_path = "/users/cfoste18/scratch/ICDE/graph-MSSPACEV1M-d-64.bin";
+
+  // test parameters
+  size_t num_threads_per_team = 1;
+  app.add_option("--num_threads", num_threads_per_team, "num_threads_per_team");
+  size_t num_teams = 1;
+  app.add_option("--num_teams", num_teams, "num_teams");
+  std::string search_type = "v";
+  app.add_option("-s", search_type, "i: independent, e: explored, b: beam, v:visited");
+  std::vector<uint> vec_beam_width = {1, 1, 2, 4, 8, 16, 32, 64, 128};
+  app.add_option("--vec_b", vec_beam_width, "vec_num_threads_per_team");
+  size_t k = 1;
+  app.add_option("-k", k, "k");
+  size_t max_tally = 0;
+  app.add_option("--max_tally", max_tally, "max_tally");
+  CLI11_PARSE(app, argc, argv);
+  
+  if (max_tally == 0) max_tally = num_threads_per_team; 
 
   // load the dataset
   Dataset dataset(dataset_name, dataset_path);
@@ -52,25 +61,15 @@ int main(int argc, char** argv) {
 
   // okay, now perform the search
   printf("Swarm Search...\n");
-
-  printf("Num Queries, k, Num Threads, Num Teams, Beam Width, Tally, Ave latency (ms), Throughput, Recall@%lu\n", k);
+  printf("Num Queries, k, Num Threads, Num Teams, Beam Width, Tally, Hops, Distances, Bandwidth (MB/s), Latency (ms), Throughput, Recall@%lu\n", k);
   SwarmSearch searcher(&dataset, &graph);
   searcher.spawn_threads(num_threads_per_team, num_teams);
 
   // search over many beam widths
-  std::vector<uint> vec_beam_size = {1, 1, 2, 4, 6, 8};
-    for (uint b = 10; b < 32; b += 2) 
-        vec_beam_size.push_back(b);
-    for (uint b = 32; b < 72; b += 4) 
-        vec_beam_size.push_back(b);
-    for (uint b = 72; b < 128; b += 8) 
-        vec_beam_size.push_back(b);
-    for (uint b = 128; b < 256; b += 16) 
-        vec_beam_size.push_back(b);
-    for (uint b = 256; b < 1024; b += 32) 
-        vec_beam_size.push_back(b);
-  for (auto beam_width : vec_beam_size) {
+  for (auto beam_width : vec_beam_width) {
     searcher.set_params(k, beam_width, max_tally);
+    searcher.metrics_distance_computations_ = 0;
+    searcher.metrics_hops_ = 0;
 
     // prepare results
     std::vector<std::vector<pair_t>> vec_results(testset_size);
@@ -93,6 +92,14 @@ int main(int argc, char** argv) {
     double total_time = std::chrono::duration_cast<std::chrono::duration<double>>(tend - tstart).count();
     double throughput = (double)testset_size / total_time;
 
+    // metrics
+    double ave_hops = (double)searcher.metrics_hops_.load() / (double)testset_size;
+    size_t total_distances = searcher.metrics_distance_computations_.load();
+    double ave_distances = (double) total_distances / (double)testset_size;
+    size_t total_bytes = total_distances * dataset.get_dimension() * sizeof(data_t);
+    double bandwidth_bps = (double) total_bytes / (double) total_time;
+    double bandwidth_mbps = bandwidth_bps / 1024 / 1024;
+
     // measure ave latency
     double ave_lat = 0;
     for (size_t q = 0; q < testset_size; q++) {
@@ -102,8 +109,8 @@ int main(int argc, char** argv) {
 
     // measure recall@k
     double recall = eval.measure_recall_duplicates_slow(vec_results, k);
-    printf("%lu, %lu, %lu, %lu, %lu, %lu, %.4f, %.2f, %.4f\n", testset_size, k, num_threads_per_team, num_teams, beam_width, max_tally,
-           ave_lat * 1000, throughput, recall);
+    printf("%lu, %lu, %lu, %lu, %lu, %lu, %.2f, %.2f, %.3f, %.4f, %.2f, %.4f\n", testset_size, k, num_threads_per_team, num_teams, beam_width, max_tally,
+           ave_hops, ave_distances, bandwidth_mbps, ave_lat * 1000, throughput, recall);
   }
   searcher.kill_threads();
 
