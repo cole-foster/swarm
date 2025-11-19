@@ -160,6 +160,7 @@ class SwarmSearch {
     start_nodes_[id] = nodes;
     return;
   }
+  inline std::vector<std::vector<index_t>> get_start_nodes() const { return start_nodes_; }
 
   // metrics
   mutable std::atomic<size_t> metrics_hops_{0};
