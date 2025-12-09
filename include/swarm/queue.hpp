@@ -36,6 +36,7 @@ struct Candidate {
   inline bool operator!=(const Candidate& x) const { return id != x.id; }
 };  // class Candidate
 
+
 // Beam: ordered by increasing distance
 class Beam {
  private:
@@ -43,6 +44,7 @@ class Beam {
   size_t max_size_{1};
 
  public:
+  Beam() noexcept : max_size_(1) { queue_.reserve(max_size_); } // safe default
   explicit Beam(size_t max_size) : max_size_(max_size) {
     assert(max_size_ > 0);
     queue_.reserve(max_size_);
@@ -64,6 +66,13 @@ class Beam {
     auto it1 = std::lower_bound(queue_.begin(), queue_.end(), cand);
     queue_.insert(it1, cand);
     return true;
+  }
+
+  inline void insert(Beam& beam) {
+    for (size_t i = 0; i < beam.size(); i++) {
+      const Candidate* cand = beam.at(i);
+      (*this).insert(cand->id, cand->dist); // , cand->flag);
+    }
   }
 
   // get the candidate from a specific position
@@ -110,6 +119,14 @@ class Beam {
     max_size_ = max_size;
     if (max_size_ < queue_.size()) {
       queue_.resize(max_size_);
+    } else if (max_size > queue_.size()) {
+      queue_.reserve(max_size_);
+    }
+  }
+
+  inline void reset_marks() {
+    for (size_t i = 0; i < queue_.size(); i++) {
+      queue_[i].flag = false;
     }
   }
 };  // class Beam

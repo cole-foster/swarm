@@ -76,6 +76,7 @@ struct SwarmSearchContext {
   }
 };  // struct SwarmSearchContext
 
+
 // MARK: POOL
 // Thread pool, each thread can handle a beam search for a query (in parallel)
 struct SwarmSearchThreadPool {
@@ -104,6 +105,7 @@ struct SwarmSearchThreadPool {
   std::vector<TagArrayShared*> team_list_{};
   std::atomic<uint> team_query_id_[MAX_CORES];
   std::vector<UniquePriorityQueue> team_queue_{};
+  std::vector<Beam> team_beam_{};
   std::atomic<uint> team_tally_[MAX_CORES];
 
   // query data
@@ -124,8 +126,13 @@ class SwarmSearch {
   SwarmSearch(const Dataset* dataset, const Graph* graph);
   ~SwarmSearch();
 
+  inline void set_top_layer_graph(const Graph* graph_top) {
+    graph_top_ = graph_top;
+  }
+
   // set search-time parameters
   void set_params(size_t k, size_t beam_width, size_t max_tally = 0, size_t max_steps = 10000);
+  void set_params_top(size_t k, size_t beam_width, size_t max_steps = 10000);
 
   // search functions
   void search_independent(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
@@ -136,8 +143,15 @@ class SwarmSearch {
                    std::vector<double>& latencies);
   void search_visited(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                       std::vector<double>& latencies);
+  
+  // hierarchical search
+  void search_hierarchy(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
+                      std::vector<double>& latencies);
+  void search_hierarchy_multi(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
+                      std::vector<double>& latencies);
 
   // multithreading
+  void spawn_threads();
   void spawn_threads(size_t num_workers_per_team, size_t num_teams);
   void kill_threads();
 
@@ -145,26 +159,46 @@ class SwarmSearch {
   Beam beam_search_independent_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
                                 std::atomic<uint>& tally) const;
   Beam beam_search_explored_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
-                             TagArrayShared& list_shared, std::atomic<uint>& tally) const;
+                             TagArrayShared& shared_list, std::atomic<uint>& tally) const;
   Beam beam_search_beam_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
-                         TagArrayShared& list_shared, std::atomic<uint>& tally) const;
+                         TagArrayShared& shared_list, std::atomic<uint>& tally) const;
   Beam beam_search_visited_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
-                            TagArrayShared& list_shared, std::atomic<uint>& tally) const;
+                            TagArrayShared& shared_list, std::atomic<uint>& tally) const;
+
+  Beam beam_search_hierarchy_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
+                            TagArrayShared& shared_list, std::atomic<uint>& tally) const;
+  Beam beam_search_hierarchy_top_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
+                            TagArrayShared& shared_list) const;
+
+  Beam beam_search_hierarchy_multi_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
+                            TagArrayShared& shared_list, std::atomic<uint>& tally) const;
+  Beam beam_search_hierarchy_multi_top_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
+                            TagArrayShared& shared_list) const;
 
   // getters
   inline size_t get_dataset_size() const { return dataset_size_; }
   inline size_t get_k() const { return k_; }
-  inline const std::vector<index_t>* get_start_nodes(size_t id) const { return &start_nodes_[id]; }
+  inline size_t get_k_top() const { return k_top_; }
   inline void set_start_nodes(size_t id, const std::vector<index_t>& nodes) { 
     if (id >= MAX_CORES) throw std::runtime_error("invalid id for setting start nodes");
     start_nodes_[id] = nodes;
     return;
   }
+  inline void set_start_nodes_top(size_t id, const std::vector<index_t>& nodes) { 
+    if (id >= MAX_CORES) throw std::runtime_error("invalid id for setting start nodes");
+    start_nodes_top_[id] = nodes;
+    return;
+  }
   inline std::vector<std::vector<index_t>> get_start_nodes() const { return start_nodes_; }
+  inline const std::vector<index_t>* get_start_nodes(size_t id) const { return &start_nodes_[id]; }
+  inline std::vector<std::vector<index_t>> get_start_nodes_top() const { return start_nodes_top_; }
+  inline const std::vector<index_t>* get_start_nodes_top(size_t id) const { return &start_nodes_top_[id]; }
 
   // metrics
   mutable std::atomic<size_t> metrics_hops_{0};
   mutable std::atomic<size_t> metrics_distance_computations_{0};
+  mutable std::atomic<size_t> metrics_hops_top_{0};
+  mutable std::atomic<size_t> metrics_distance_computations_top_{0};
 
  private:
   // dataset
@@ -188,9 +222,15 @@ class SwarmSearch {
   const Graph* graph_{nullptr};  // non-owning view, cannot change graph
   StartNodes* start_node_selector_{nullptr};  // owning view
   std::vector<std::vector<index_t>> start_nodes_{};
-
   inline index_t* get_neighbors_(index_t index, index_t& num_neighbors) const {
     return graph_->get_neighbors(index, num_neighbors);
+  }
+
+  // top layer graph
+  const Graph* graph_top_{nullptr};  // non-owning view, cannot change graph
+  std::vector<std::vector<index_t>> start_nodes_top_{};
+  inline index_t* get_neighbors_top_(index_t index, index_t& num_neighbors) const {
+    return graph_top_->get_neighbors(index, num_neighbors);
   }
 
   // search time params
@@ -199,6 +239,10 @@ class SwarmSearch {
   size_t max_beam_width_{100};
   size_t max_steps_{1000};
   size_t max_tally_{1};  // tied to the number of threads
+
+  size_t beam_width_top_{1};
+  size_t k_top_{1};
+  size_t max_steps_top_{1000};
 
   // threads
   size_t num_threads_per_team_{0};
@@ -213,5 +257,7 @@ void* thread_main_independent(void* arg);
 void* thread_main_explored(void* arg);
 void* thread_main_beam(void* arg);
 void* thread_main_visited(void* arg);
+void* thread_main_hierarchy(void* arg);
+void* thread_main_hierarchy_multi(void* arg);
 
 };  // namespace swarm

@@ -91,3 +91,19 @@ TEST_CASE("get_index_data returns exact vector copy") {
     CHECK(v1[i] == doctest::Approx(src[dim + i]));
   }
 }
+
+TEST_CASE("create dataset with init constructor") {
+  const size_t n = 2;
+  const size_t dim = 3;
+  data_t src[n * dim] = {1.0f, 2.0f, 3.0f, 4.5f, 5.5f, 6.5f};
+  Dataset ds(n, dim, DistanceType::L2);
+
+  ds.add_point(src, 0);
+  ds.add_point(src+1*dim, 1);
+
+  std::vector<data_t> v0 = ds.get_index_data(0);
+  REQUIRE(v0.size() == dim);
+  for (size_t i = 0; i < dim; ++i) {
+    CHECK(v0[i] == doctest::Approx(src[i]));
+  }
+}

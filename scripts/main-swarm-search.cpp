@@ -7,7 +7,7 @@
 #include <vector>
 #include <CLI11.hpp>
 
-#include <swarm/eval.hpp>
+#include <datasets.hpp>
 #include <swarm/swarm-search.hpp>
 using namespace swarm;
 
@@ -16,12 +16,14 @@ int main(int argc, char** argv) {
   argv = app.ensure_utf8(argv);
 
   // this will be the input
-  DatasetName dataset_name = DatasetName::MSSPACEV1M;
+  std::string dataset_name = "MSSPACEV1M";
   std::string dataset_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/spacev1b_base.i8bin.crop_nb_1000000";
   std::string queries_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/query.i8bin";
   std::string gt_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/msspacev-gt-1M";
   // std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-48-e-800.graph";
   std::string graph_path = "/users/cfoste18/scratch/ICDE/graph-MSSPACEV1M-d-64.bin";
+  // std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-48-e-800.graph";
+
 
   // test parameters
   size_t num_threads_per_team = 1;
@@ -37,11 +39,18 @@ int main(int argc, char** argv) {
   size_t max_tally = 0;
   app.add_option("--max_tally", max_tally, "max_tally");
   CLI11_PARSE(app, argc, argv);
-  
   if (max_tally == 0) max_tally = num_threads_per_team; 
 
+  /* load dataset */
+  datasets::Dataset<float> DS;
+  DS.load_dataset(datasets::to_DatasetName(dataset_name), dataset_path);
+  DS.print_info();
+  DS.load_queries(datasets::to_DatasetName(dataset_name), queries_path);
+  DS.load_groundtruth(datasets::to_DatasetName(dataset_name), gt_path);
+
   // load the dataset
-  Dataset dataset(dataset_name, dataset_path);
+  swarm::DistanceType dist_type = swarm::DistanceType::L2;
+  Dataset dataset(DS.get_data_ptr(), DS.get_dataset_size(), DS.get_dimension(), dist_type);
   dataset.print_info();
 
   // load the graph
@@ -50,14 +59,8 @@ int main(int argc, char** argv) {
   graph.print_info();
 
   // load the queries
-  Eval eval(&dataset);
-  std::vector<const data_t*> queries = eval.load_queries(queries_path);
-  size_t testset_size = eval.get_num_queries();
-  // testset_size = 100;
-  // queries.resize(testset_size);
-
-  // load the gt
-  eval.load_groundtruth(gt_path);
+  std::vector<const data_t*> queries = DS.get_queries();
+  size_t testset_size = queries.size();
 
   // okay, now perform the search
   printf("Swarm Search...\n");
@@ -108,7 +111,7 @@ int main(int argc, char** argv) {
     ave_lat /= (double)testset_size;
 
     // measure recall@k
-    double recall = eval.measure_recall_duplicates_slow(vec_results, k);
+    double recall = DS.compute_recall(vec_results, k);
     printf("%lu, %lu, %lu, %lu, %lu, %lu, %.2f, %.2f, %.3f, %.4f, %.2f, %.4f\n", testset_size, k, num_threads_per_team, num_teams, beam_width, max_tally,
            ave_hops, ave_distances, bandwidth_mbps, ave_lat * 1000, throughput, recall);
   }

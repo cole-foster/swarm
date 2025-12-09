@@ -37,39 +37,13 @@ inline DistanceType to_DistanceType(const std::string& str) {
   }
 }
 
-// MARK: DatasetName
-enum struct DatasetName { invalid, Given, MSSPACEV1M, MSSPACEV10M };  // struct DatasetName
-inline std::string to_string(DatasetName val) {
-  switch (val) {
-    case DatasetName::Given:
-      return "Given";
-    case DatasetName::MSSPACEV1M:
-      return "MSSPACEV1M";
-    case DatasetName::MSSPACEV10M:
-      return "MSSPACEV10M";
-    default:
-      return "invalid";
-  }
-}
-inline DatasetName to_DatasetName(const std::string& str) {
-  if (str == "Given") {
-    return DatasetName::Given;
-  } else if (str == "MSSPACEV1M") {
-    return DatasetName::MSSPACEV1M;
-  } else if (str == "MSSPACEV10M") {
-    return DatasetName::MSSPACEV10M;
-  } else {
-    return DatasetName::invalid;
-  }
-}
-
 // MARK: Dataset
 // class to own the dataset pointer
 class Dataset {
  public:
   Dataset() {};
-  Dataset(DatasetName dataset_name, std::string path) { load(dataset_name, path); }
-  Dataset(data_t* data, size_t dataset_size, size_t dimension, DistanceType distance_type);
+  Dataset(size_t dataset_size, size_t dimension, DistanceType distance_type);
+  Dataset(const data_t* data, size_t dataset_size, size_t dimension, DistanceType distance_type);
   ~Dataset() { clear(); }
 
   // clear all data
@@ -84,19 +58,17 @@ class Dataset {
     }
     dimension_ = 0;
     dataset_size_ = 0;
-    dataset_name_ = DatasetName::invalid;
     distance_type_ = DistanceType::L2;
   }
 
-  // load a specific dataset from file
-  void load(DatasetName dataset_name, std::string path);
+  /* add/update the point representation */
+  void add_point(const data_t* ptr, index_t index);
 
   // print information on the dataset
   inline void print_info() const {
     printf("Dataset Information\n");
-    printf(" * dataset: %s\n", to_string(dataset_name_).c_str());
-    printf(" * dimension: %u\n", (uint)dimension_);
-    printf(" * dataset_size: %u\n", (uint)dataset_size_);
+    printf(" * dimension: %lu\n", dimension_);
+    printf(" * dataset_size: %lu\n", dataset_size_);
     printf(" * distance metric: %s\n", to_string(distance_type_).c_str());
   }
 
@@ -110,14 +82,12 @@ class Dataset {
   std::vector<data_t> get_index_data(index_t index) const;
   const data_t* get_index_data_ptr(index_t index) const;
   inline size_t get_dataset_size() const { return dataset_size_; }
-  inline DatasetName get_dataset_name() const { return dataset_name_; }
   inline size_t get_dimension() const { return dimension_; }
 
  private:
   data_t* data_{nullptr};  // owning view of the dataset
   size_t dataset_size_{0};
   size_t dimension_{0};
-  DatasetName dataset_name_{DatasetName::invalid};
   DistanceType distance_type_{DistanceType::invalid};
 
   // distance measure

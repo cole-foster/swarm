@@ -39,17 +39,18 @@ SwarmSearchThreadPool::SwarmSearchThreadPool(const SwarmSearch* searcher, size_t
   team_list_.resize(num_teams_);
   // team_query_id_ already an array
   team_queue_.resize(num_teams_);
+  team_beam_.resize(num_teams_);
   // team_tally_ already an array
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
     pthread_mutex_init(&team_mutex_[team_id], NULL);
     pthread_barrier_init(&team_barrier_[team_id], NULL, num_threads_per_team);
     team_list_[team_id] = new TagArrayShared(dataset_size);
     team_query_id_[team_id].store(team_id);  // INITIALIZE QUERY ID BY TEAM ID
-    while (!team_queue_[team_id].empty()) team_queue_[team_id].pop();
+    team_queue_[team_id].clear();
+    team_beam_[team_id].clear();
     team_tally_[team_id].store(0);
   }
   
-
   // create the context for each worker
   thread_info_.clear();
   thread_info_.reserve(num_threads_);
@@ -104,6 +105,7 @@ void SwarmSearchThreadPool::search(const std::vector<const data_t*>& queries, wo
   // reset teams
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
     team_queue_[team_id].clear();
+    team_beam_[team_id].clear();
   }
 
   // launching the threads
@@ -114,12 +116,12 @@ void SwarmSearchThreadPool::search(const std::vector<const data_t*>& queries, wo
   for (size_t tid = 0; tid < num_threads_; tid++) {
     if (pthread_create(&threads_[tid], NULL, worker_fn, &thread_info_[tid]) != 0)
       throw std::runtime_error("issue creating p_thread #" + std::to_string(tid));
-    // size_t cid = tid;
+    size_t cid = tid;
     // size_t cid = (tid % 2) * (MAX_CORES / 2) + (tid / 2);  // distribute threads among the numa nodes
-    // CPU_ZERO(&cpu_set);
-    // CPU_SET(cid, &cpu_set);
-    // if (pthread_setaffinity_np(threads_[tid], sizeof(cpu_set_t), &cpu_set) != 0)
-    //   throw std::runtime_error("issue pinning p_thread #" + std::to_string(tid) + "to core #" + std::to_string(cid));
+    CPU_ZERO(&cpu_set);
+    CPU_SET(cid, &cpu_set);
+    if (pthread_setaffinity_np(threads_[tid], sizeof(cpu_set_t), &cpu_set) != 0)
+      throw std::runtime_error("issue pinning p_thread #" + std::to_string(tid) + "to core #" + std::to_string(cid));
   }
 
   // done when the threads join

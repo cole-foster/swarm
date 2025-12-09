@@ -74,7 +74,7 @@ void* thread_main_beam(void* arg) {
     // team leader saves result and increments thread
     if (thread_id == 0) {
       utils::queue_to_vec(team_queue, (*pool.results_)[q]);
-      (*pool.latencies_)[q] = std::chrono::duration_cast<std::chrono::duration<double>>(tEnd - tStart).count();
+      (*pool.latencies_)[q] = std::chrono::duration<double, std::milli>(tEnd - tStart).count();
       query_id.store(pool.query_counter_.fetch_add(
           1, std::memory_order_relaxed));  // increment counter, pass value to other threads on team
       team_list.reset();                   // initializes shared list for next iter
@@ -111,7 +111,9 @@ Beam SwarmSearch::beam_search_beam_(const data_t* query, const std::vector<index
     local_distances++;
 #endif
     visited_list.insert(start_node);
-    beam.insert(start_node, dist);
+    if (beam.insert(start_node, dist)) {
+      shared_list.insert(start_node);  // mark as a member of a beam
+    }
   }
 
   //> Perform the beam search loop

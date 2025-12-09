@@ -1,0 +1,256 @@
+// Cole Foster
+// Testing the success of swarm search
+
+#include <algorithm>
+#include <chrono>
+#include <fstream>
+#include <vector>
+#include <CLI11.hpp>
+#include <datasets.hpp>
+
+// #include <swarm/eval.hpp>
+#include <swarm/swarm-search.hpp>
+using namespace swarm;
+
+// func!
+template <class EvalRecall>
+size_t optimize_V(EvalRecall eval_recall, double target_recall, size_t V, size_t min_V, size_t max_V);
+
+struct Engine {
+  datasets::Dataset<float>* dataset;
+  SwarmSearch* searcher;
+
+  /* params */
+  size_t num_threads_per_team = 1;
+  size_t num_teams = 1;
+  std::string search_type = "v";
+  size_t max_tally = 0;
+
+  /* search */
+  size_t k = 1;
+  size_t num_queries = 1;
+  std::vector<std::vector<pair_t>> vec_results;
+  std::vector<double> vec_latencies;
+  
+  /* metrics */
+  double ave_latency = 0;
+  double throughput = 0;
+  double ave_recall = 0;
+
+  void reset() {
+    vec_results.clear();
+    vec_results.resize(num_queries);
+    vec_latencies.clear();
+    vec_latencies.resize(num_queries);
+    ave_latency = 0;
+    throughput = 0;
+    ave_recall = 0;
+  }
+};
+
+
+int main(int argc, char** argv) {
+  CLI::App app{"evaluating swarm search"};
+
+  /* dataset options */
+  std::string dataset_name = "MSSPACEV1M";
+  app.add_option("-D,--dataset_name", dataset_name, "name of the dataset: MSSPACEV1M, MSSPACEV10M");
+  std::string dataset_path = "/users/cfoste18/scratch/datasets/MSSPACEV1B/spacev1b_base.i8bin.crop_nb_1000000";
+  app.add_option("-P,--dataset_path", dataset_path, "path to the dataset");
+  std::string queries_path = "/users/cfoste18/scratch/datasets/MSSPACEV1B/query.i8bin";
+  app.add_option("-Q,--queries_path", queries_path, "path to the queries");
+  std::string gt_path = "/users/cfoste18/scratch/datasets/MSSPACEV1B/msspacev-gt-1M";
+  app.add_option("--gt_path", gt_path, "path to the gt");
+
+  /* search options */
+  size_t k = 1;
+  app.add_option("-k", k, "k for knn");
+  std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-32-e-800.graph";
+  app.add_option("-G,--graph_path", graph_path, "path to the graph");
+  std::vector<double> vec_target_recall = {0.95, 0.99};
+  app.add_option("-a,--recall", vec_target_recall, "target recalls to tune to");
+
+  /* swarm options */
+  size_t num_threads_per_team = 1;
+  app.add_option("-m,--num_threads", num_threads_per_team, "num_threads_per_team");
+  std::vector<size_t> vec_num_teams = {1};
+  app.add_option("-t,--num_teams", vec_num_teams, "vector for num_teams");
+  std::string search_type = "v";
+  app.add_option("-s", search_type, "i: independent, e: explored, b: beam, v:visited");
+  size_t max_tally = 0;
+  app.add_option("--mt", max_tally, "max_tally");
+  size_t beam_width = 32;
+  app.add_option("-b", beam_width, "starting beam_width");
+  CLI11_PARSE(app, argc, argv);
+  // if (max_tally == 0) max_tally = num_threads_per_team; 
+
+  /* load the dataset, queries, GT, etc from file */
+  datasets::Dataset<float> DS;
+  DS.load_dataset(datasets::to_DatasetName(dataset_name), dataset_path);
+  DS.print_info();
+  DS.load_queries(datasets::to_DatasetName(dataset_name), queries_path);
+  DS.load_groundtruth(datasets::to_DatasetName(dataset_name), gt_path);
+
+  /* convert to swarm objects */
+  swarm::DistanceType dt = swarm::DistanceType::L2;
+  if (DS.get_distance_type() == datasets::DistanceType::IP) {
+    dt = swarm::DistanceType::IP;
+  }
+  Dataset dataset(DS.get_data_ptr(), DS.get_dataset_size(), DS.get_dimension(), dt);
+  dataset.print_info();
+
+  // load the graph
+  printf("Loading graph from: %s\n", graph_path.c_str());
+  Graph graph(graph_path);
+  graph.print_info();
+
+  /* setup the searcher */
+  SwarmSearch searcher(&dataset, &graph);
+
+  /* prep the Engine */
+  Engine engine;
+  engine.dataset = &DS;
+  engine.searcher = &searcher;
+  engine.num_queries = DS.get_num_queries();
+  engine.k = k;
+  engine.num_threads_per_team = num_threads_per_team;
+  engine.search_type = search_type;
+  engine.max_tally = max_tally;
+
+  // MARK: EVAL
+  /* setup the evaluation lambda function */
+  auto eval_recall = [&engine](size_t beam_width) {
+    std::vector<const float*> queries = engine.dataset->get_queries();
+    engine.searcher->set_params(engine.k, beam_width, engine.max_tally);
+
+    /* perform the search */
+    auto tStart = std::chrono::high_resolution_clock::now();
+    if (engine.search_type == "i") {
+      engine.searcher->search_independent(queries, engine.vec_results, engine.vec_latencies);
+    } else if (engine.search_type == "e") {
+      engine.searcher->search_explored(queries, engine.vec_results, engine.vec_latencies);
+    } else if (engine.search_type == "b") {
+      engine.searcher->search_beam(queries, engine.vec_results, engine.vec_latencies);
+    } else if (engine.search_type == "v") {
+      engine.searcher->search_visited(queries, engine.vec_results, engine.vec_latencies);
+    } else {
+      throw std::runtime_error("unknown search option: " + engine.search_type);
+    }
+    auto tEnd = std::chrono::high_resolution_clock::now();
+
+    /* record metrics */
+    double total_time = std::chrono::duration<double>(tEnd - tStart).count();
+    engine.throughput = (double) engine.num_queries / total_time;
+    engine.ave_latency = 0;
+    for (double val : engine.vec_latencies) engine.ave_latency += val;
+    engine.ave_latency /= (double) engine.num_queries;
+    engine.ave_recall = engine.dataset->compute_recall(engine.vec_results, engine.k);
+
+    return engine.ave_recall; // returning the recall
+  };
+
+
+  // MARK: OPT
+  /* Optimize for each level of recall */
+  printf("Graph: %s\n", graph_path.c_str());
+  printf("Dataset, N, D, T, k, threads_per_team, search_type, max_tally, target_recall, beam_width, num_teams, latency, throughput, recall\n");
+  fflush(stdout);
+  for (double target_recall : vec_target_recall) {
+
+    /* perform optimization to hit the desired recall threshold */
+    searcher.spawn_threads(num_threads_per_team, vec_num_teams.back()); // the most teams
+    beam_width = optimize_V(eval_recall, target_recall, beam_width, 1, 1024);
+    searcher.kill_threads();
+
+    /* eval for varying numbers of teams */
+    for (size_t num_teams : vec_num_teams) {
+      searcher.spawn_threads(num_threads_per_team, num_teams);
+
+      /* eval */
+      eval_recall(beam_width);
+
+      /* print the stats */
+      printf("%s, %lu, %lu, ", dataset_name.c_str(), dataset.get_dataset_size(), dataset.get_dimension());
+      printf("%lu, %lu, %lu, %s, %lu, ", engine.num_queries, k, num_threads_per_team, search_type.c_str(), max_tally);
+      printf("%.3f, %lu, %lu, %.4f, %.2f, %.4f\n", target_recall, beam_width, num_teams, engine.ave_latency, engine.throughput, engine.ave_recall);
+      fflush(stdout);
+      searcher.kill_threads();
+    }
+  }
+
+  return 0;
+}
+
+
+
+
+
+
+/* binary search, written with GPT-5 */
+template <class EvalRecall>
+size_t optimize_V(EvalRecall eval_recall, double target_recall, size_t V, size_t min_V, size_t max_V) {
+  V = std::clamp(V, min_V, max_V);
+
+  /* Helper lambda function: binary search within [lo, hi] */
+  auto binary_search = [&](size_t lo, size_t hi) -> size_t {
+    if (eval_recall(lo) >= target_recall) return lo;
+    while (hi - lo > 1) {
+      int mid = lo + (hi - lo) / 2;
+      if (eval_recall(mid) >= target_recall) {
+        hi = mid;  // can still meet target, try smaller
+      } else {
+        lo = mid;  // too small, move up
+      }
+    }
+    return hi;  // hi is the smallest that works
+  };
+
+  // Case 1: starting size already good → decrease beam width
+  double r = eval_recall(V);
+  size_t best_V;
+  if (r >= target_recall) {
+    size_t hi = V;
+    size_t lo = std::max(min_V, hi / 2);
+
+    // Exponential search downward to find lower bound
+    r = eval_recall(lo);
+    while (lo > min_V && r >= target_recall) {
+      hi = lo;
+      lo = std::max(min_V, lo / 2);
+      r = eval_recall(lo);
+    }
+
+    // Now [lo, hi] brackets the solution (or lo == min_V)
+    // If even min_beam works, that’s the answer.
+    if (lo == min_V && r >= target_recall) {
+      return min_V;
+    }
+
+    /* binary search */
+    best_V = binary_search(lo, hi);
+  }
+  // Case 2: starting beam not good enough → increase beam width
+  else {
+    size_t lo = V;
+    size_t hi = std::min(max_V, std::max(V * 2, V + 1));
+
+    // Exponential search upward to find upper bound
+    r = eval_recall(hi);
+    while (hi <= max_V && r < target_recall) {
+      lo = hi;
+      if (hi == max_V) break;
+      hi = std::min(max_V, hi * 2);
+      r = eval_recall(hi);
+    }
+
+    // If even max_V doesn't reach target, fail.
+    if (hi == max_V && r < target_recall) {
+      return max_V;
+    }
+
+    /* binary search */
+    best_V = binary_search(lo, hi);
+  }
+
+  return best_V;
+}

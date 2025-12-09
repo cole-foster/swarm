@@ -6,8 +6,8 @@
 #include <fstream>
 #include <vector>
 
+#include <datasets.hpp>
 #include <swarm/beam-search.hpp>
-#include <swarm/eval.hpp>
 using namespace swarm;
 
 int main(int argc, char** argv) {
@@ -15,7 +15,7 @@ int main(int argc, char** argv) {
   if (argc > 1) num_threads = (uint)std::atoi(argv[1]);
 
   // this will be the input
-  DatasetName dataset_name = DatasetName::MSSPACEV1M;
+  std::string dataset_name = "MSSPACEV1M";
   std::string dataset_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/spacev1b_base.i8bin.crop_nb_1000000";
   std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-32-e-100.graph";
   // GraphName graph_name = GraphName::custom;
@@ -23,8 +23,16 @@ int main(int argc, char** argv) {
   std::string queries_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/query.i8bin";
   std::string gt_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/msspacev-gt-1M";
 
+  /* load dataset */
+  datasets::Dataset<float> DS;
+  DS.load_dataset(datasets::to_DatasetName(dataset_name), dataset_path);
+  DS.print_info();
+  DS.load_queries(datasets::to_DatasetName(dataset_name), queries_path);
+  DS.load_groundtruth(datasets::to_DatasetName(dataset_name), gt_path);
+
   // load the dataset
-  Dataset dataset(dataset_name, dataset_path);
+  swarm::DistanceType dist_type = swarm::DistanceType::L2;
+  Dataset dataset(DS.get_data_ptr(), DS.get_dataset_size(), DS.get_dimension(), dist_type);
   dataset.print_info();
 
   // load the graph
@@ -33,13 +41,9 @@ int main(int argc, char** argv) {
   graph.print_info();
 
   // load the queries
-  Eval eval(&dataset);
-  std::vector<const data_t*> queries = eval.load_queries(queries_path);
-  size_t testset_size = eval.get_num_queries();
-
-  // load the gt
-  eval.load_groundtruth(gt_path);
   size_t k = 1;
+  std::vector<const data_t*> queries = DS.get_queries();
+  size_t testset_size = queries.size();
 
   // okay, now perform the search
   printf("Beam Search...\n");
@@ -71,7 +75,7 @@ int main(int argc, char** argv) {
     ave_lat /= (double)testset_size;
 
     // measure recall@k
-    double recall = eval.measure_recall_duplicates_slow(vec_res, k);
+    double recall = DS.compute_recall(vec_res, k);
     printf("%lu, %lu, %lu, %lu, %.4f, %.2f, %.4f\n", testset_size, 1, num_threads, beam_width, ave_lat * 1000, throughput,
            recall);
   }

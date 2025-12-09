@@ -21,8 +21,9 @@ SwarmSearch::SwarmSearch(const Dataset* dataset, const Graph* graph)
   start_node_selector_ = new StartNodes(graph_);
   start_nodes_.resize(MAX_CORES);
   for (size_t c = 0; c < MAX_CORES; c++) {
-    start_nodes_[c] = start_node_selector_->select_random(graph->get_degree(), c);
+    start_nodes_[c] = start_node_selector_->select_random(32, c);
   }
+  start_nodes_top_.resize(MAX_CORES);
 }
 
 SwarmSearch::~SwarmSearch() {
@@ -44,6 +45,13 @@ void SwarmSearch::set_params(size_t k, size_t beam_width, size_t max_tally, size
   // renewing the visited lists to prevent reset mid-batch
   if (thread_pool_)
     thread_pool_->renew();
+}
+
+
+void SwarmSearch::set_params_top(size_t k, size_t beam_width, size_t max_steps) {
+  k_top_ = k;
+  beam_width_top_ = beam_width;
+  max_steps_top_ = max_steps;
 }
 
 }; // namespace swarm
