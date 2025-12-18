@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <datasets.hpp>
+#include <graphs.hpp>
 #include <swarm/beam-search.hpp>
 using namespace swarm;
 
@@ -17,27 +18,31 @@ int main(int argc, char** argv) {
   // this will be the input
   std::string dataset_name = "MSSPACEV1M";
   std::string dataset_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/spacev1b_base.i8bin.crop_nb_1000000";
-  std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-32-e-100.graph";
-  // GraphName graph_name = GraphName::custom;
-  // std::string graph_path = "/users/cfoste18/scratch/ICDE/graph-MSSPACEV1M-d-64.bin";
   std::string queries_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/query.i8bin";
   std::string gt_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/msspacev-gt-1M";
 
-  /* load dataset */
+  std::string graph_name = "HNSW";
+  std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-32-e-100.graph";
+  // GraphName graph_name = GraphName::custom;
+  // std::string graph_path = "/users/cfoste18/scratch/ICDE/graph-MSSPACEV1M-d-64.bin";
+
+  /* load the dataset and graph from file */
   datasets::Dataset<float> DS;
   DS.load_dataset(datasets::to_DatasetName(dataset_name), dataset_path);
   DS.print_info();
   DS.load_queries(datasets::to_DatasetName(dataset_name), queries_path);
   DS.load_groundtruth(datasets::to_DatasetName(dataset_name), gt_path);
+  graphs::Graph G;
+  G.load(graph_path, graphs::to_GraphName(graph_name));
 
-  // load the dataset
-  swarm::DistanceType dist_type = swarm::DistanceType::L2;
-  Dataset dataset(DS.get_data_ptr(), DS.get_dataset_size(), DS.get_dimension(), dist_type);
+  /* initialize the datasets and graphs for swarm */
+  swarm::DistanceType dt = swarm::DistanceType::L2;
+  if (DS.get_distance_type() == datasets::DistanceType::IP) {
+    dt = swarm::DistanceType::IP;
+  }
+  Dataset dataset(DS.get_data_ptr(), DS.get_dataset_size(), DS.get_dimension(), dt);
   dataset.print_info();
-
-  // load the graph
-  printf("Loading graph from: %s\n", graph_path.c_str());
-  Graph graph(graph_path);
+  Graph graph(G.get_graph(), G.get_dataset_size(), G.get_max_degree());
   graph.print_info();
 
   // load the queries

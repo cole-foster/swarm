@@ -62,7 +62,7 @@ class Dataset {
   }
 
   /* add/update the point representation */
-  void add_point(const data_t* ptr, index_t index);
+  void add_point(index_t index, const data_t* ptr);
 
   // print information on the dataset
   inline void print_info() const {

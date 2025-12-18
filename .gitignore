@@ -4,4 +4,4 @@ bin/
 .clang-format
 Testing/
 *.log
-old/
+out/

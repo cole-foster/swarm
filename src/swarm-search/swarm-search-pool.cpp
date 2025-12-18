@@ -116,12 +116,15 @@ void SwarmSearchThreadPool::search(const std::vector<const data_t*>& queries, wo
   for (size_t tid = 0; tid < num_threads_; tid++) {
     if (pthread_create(&threads_[tid], NULL, worker_fn, &thread_info_[tid]) != 0)
       throw std::runtime_error("issue creating p_thread #" + std::to_string(tid));
+
+#ifdef _PIN_THREADS
     size_t cid = tid;
     // size_t cid = (tid % 2) * (MAX_CORES / 2) + (tid / 2);  // distribute threads among the numa nodes
     CPU_ZERO(&cpu_set);
     CPU_SET(cid, &cpu_set);
     if (pthread_setaffinity_np(threads_[tid], sizeof(cpu_set_t), &cpu_set) != 0)
       throw std::runtime_error("issue pinning p_thread #" + std::to_string(tid) + "to core #" + std::to_string(cid));
+#endif
   }
 
   // done when the threads join
@@ -142,6 +145,11 @@ void SwarmSearch::spawn_threads(size_t num_threads_per_team, size_t num_teams) {
   num_teams_ = num_teams;
   num_threads_ = num_teams_ * num_threads_per_team_;
   thread_pool_ = new SwarmSearchThreadPool((this), num_threads_per_team_, num_teams_);
+
+#ifdef _RECORD_REDUNDANCY
+  if (num_teams_ > 1) throw std::runtime_error("Issue: measuring redundancy only valid with single team");
+  pthread_mutex_init(&redundancy_mutex_, NULL);
+#endif
   return;
 }
 

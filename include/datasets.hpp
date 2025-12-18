@@ -365,24 +365,24 @@ class Dataset {
   // MARK: RECALL
   /* computing recall */
   template <typename T>
-  inline double compute_recall(const std::vector<std::vector<T>>& est_neighbors, size_t k) {
+  inline double compute_recall(const std::vector<std::vector<T>>& est_neighbors, size_t k, bool flag_duplicates=false) {
     size_t num_queries = est_neighbors.size();
     
     size_t total_hits = 0;
     for (size_t q = 0; q < num_queries; q++) {
-      total_hits += count_correct(est_neighbors[q], gt_neighbors_[q], k);
+      total_hits += count_correct(est_neighbors[q], gt_neighbors_[q], k, flag_duplicates);
     }
 
     double recall = ((double) total_hits) / ((double) num_queries * k);
     return recall;
   }
   template <typename T>
-  inline double compute_recall(const std::vector<std::vector<std::pair<float,T>>>& est_neighbors, size_t k) {
+  inline double compute_recall(const std::vector<std::vector<std::pair<float,T>>>& est_neighbors, size_t k, bool flag_duplicates=false) {
     size_t num_queries = est_neighbors.size();
     
     size_t total_hits = 0;
     for (size_t q = 0; q < num_queries; q++) {
-      total_hits += count_correct(est_neighbors[q], gt_neighbors_[q], k);
+      total_hits += count_correct(est_neighbors[q], gt_neighbors_[q], k, flag_duplicates);
     }
 
     double recall = ((double) total_hits) / ((double) num_queries * k);
@@ -390,7 +390,7 @@ class Dataset {
   }
 
   template <typename T>
-  inline size_t count_correct(std::vector<T> est_neighbors, std::vector<uint> gt_neighbors, size_t k) {
+  inline size_t count_correct(std::vector<T> est_neighbors, std::vector<uint> gt_neighbors, size_t k, bool flag_duplicates=false) {
     if (gt_neighbors.size() > k) 
       gt_neighbors.resize(k);
     if (est_neighbors.size() > k) 
@@ -404,13 +404,21 @@ class Dataset {
     for (T index : est_set) {
       if (std::find(gt_neighbors.begin(), gt_neighbors.end(), static_cast<uint>(index)) != gt_neighbors.end()) {
         hits++;
+      } else if (flag_duplicates) {
+        /* see if it is a duplicate */
+        for (uint gtn : gt_neighbors) {
+          if (is_duplicate((uint) index, gtn)) {
+            hits++;
+            break;
+          }
+        }
       }
     }
 
     return hits;
   }
   template <typename T>
-  inline size_t count_correct(std::vector<std::pair<float,T>> est_neighbors, std::vector<uint> gt_neighbors, size_t k) {
+  inline size_t count_correct(std::vector<std::pair<float,T>> est_neighbors, std::vector<uint> gt_neighbors, size_t k, bool flag_duplicates=false) {
     if (gt_neighbors.size() > k) 
       gt_neighbors.resize(k);
     if (est_neighbors.size() > k) 
@@ -427,6 +435,14 @@ class Dataset {
     for (uint index : est_set) {
       if (std::find(gt_neighbors.begin(), gt_neighbors.end(), index) != gt_neighbors.end()) {
         hits++;
+      } else if (flag_duplicates) {
+        /* see if it is a duplicate */
+        for (uint gtn : gt_neighbors) {
+          if (is_duplicate((uint) index, gtn)) {
+            hits++;
+            break;
+          }
+        }
       }
     }
 
@@ -434,7 +450,7 @@ class Dataset {
   }
 
   // MARK: DISTANCES
-  float compute_distance(const data_t* vec1, const data_t* vec2) {
+  inline float compute_distance(const data_t* vec1, const data_t* vec2) {
     if (distance_type_ == DistanceType::L2) {
       return compute_distance_L2(vec1, vec2, dimension_);
     } else if (distance_type_ == DistanceType::IP) {
@@ -445,6 +461,12 @@ class Dataset {
       return 1000000.0f;
     }
   }
+
+  /* check if two vectors are duplicates */
+  inline bool is_duplicate(const uint vec1, const uint vec2) {
+    return (compute_distance_L2(get_data_ptr(vec1), get_data_ptr(vec2), dimension_) <= 0.0001);
+  }
+
 
   // MARK: GETTERS
   /* getters: dataset */

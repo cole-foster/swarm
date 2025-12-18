@@ -8,7 +8,9 @@
 ///@copyright Copyright (c) 2025
 ///
 
-// #define _RECORD_METRICS
+#define _RECORD_METRICS
+// #define _RECORD_REDUNDANCY
+// #define _PIN_THREADS
 
 #include <cstdint>
 #include <stdexcept>
@@ -29,7 +31,7 @@ namespace swarm {
     const float MAX_FLOAT = std::numeric_limits<float>::max();
 
 
-    constexpr const uint MAX_CORES = 32;
+    constexpr const uint MAX_CORES = 1024;
 
     constexpr size_t DEFAULT_START_NODE_SEED = 3;
 

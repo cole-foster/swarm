@@ -14,34 +14,11 @@
 
 namespace swarm {
 
-// MARK: GraphName
-enum struct GraphName { invalid, custom, hnsw };  // struct GraphName
-inline std::string to_string(GraphName name) {
-  switch (name) {
-    case GraphName::hnsw:
-      return "hnsw";
-    case GraphName::custom:
-      return "custom";
-    default:
-      return "invalid";
-  }
-}
-inline GraphName to_GraphName(const std::string& str) {
-  if (str.find("hnsw") != std::string::npos) {
-    return GraphName::hnsw;
-  } else if (str.find("graph") != std::string::npos) { // at least say graph somewhere, like .graph
-    return GraphName::custom;
-  } else {
-    return GraphName::invalid; // not a graph I guess
-  }
-}
-
-// MARK: Graph
 class Graph {
  public:
   Graph() {};
   Graph(size_t dataset_size, size_t max_degree);
-  Graph(std::string path);
+  Graph(const index_t* graph, size_t dataset_size, size_t max_degree);
   ~Graph() { clear(); };
 
   // clear all data
@@ -53,11 +30,9 @@ class Graph {
     dataset_size_ = 0;
     max_degree_ = 0;
     graph_stride_ = 0;
-    graph_name_ = GraphName::invalid;
   }
 
   // load a specific type of graph from file
-  void load(std::string path);
   void save(std::string path);
 
   // initialize a graph, may be modified
@@ -66,6 +41,8 @@ class Graph {
   std::vector<index_t> get_neighbors(index_t index) const;
   index_t* get_neighbors(index_t index, index_t& num_neighbors) const;
 
+  void validate() const;
+
   // get/set
   size_t get_dataset_size() const { return dataset_size_; }
   size_t get_degree() const { return max_degree_; }
@@ -73,7 +50,6 @@ class Graph {
   // print information on the dataset
   inline void print_info() const {
     printf("Graph Information\n");
-    printf(" * graph: %s\n", to_string(graph_name_).c_str());
     printf(" * dataset_size: %lu\n", dataset_size_);
     printf(" * max_degree: %lu\n", max_degree_);
   }
@@ -83,7 +59,6 @@ class Graph {
   size_t dataset_size_{0}; 
   size_t max_degree_{0};
   size_t graph_stride_{0};
-  GraphName graph_name_{GraphName::invalid};
 }; // class Graph
 
 }; // namespace swarm

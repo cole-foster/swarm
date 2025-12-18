@@ -14,30 +14,37 @@
 
 namespace swarm {
 
+/* constructor: initialize the graph */
 Graph::Graph(size_t dataset_size, size_t max_degree) {
   init_graph(dataset_size, max_degree);
 };
 
-Graph::Graph(std::string path) {
-  load(path);
+/* constructor: copy an entire graph */
+Graph::Graph(const index_t* graph, size_t dataset_size, size_t max_degree) {
+  init_graph(dataset_size, max_degree);
+  std::memcpy(graph_, graph, dataset_size_*graph_stride_*sizeof(index_t));
 };
 
-// load a specific type of graph from file
-void Graph::load(std::string path) {
-  clear();
-
-  graph_name_ = to_GraphName(utils::get_filename(path));
-  printf("Loading graph type: %s\n", to_string(graph_name_).c_str());
-  if (graph_name_ == GraphName::custom) {
-    utils::load_graph_fixed_degree(path, graph_, dataset_size_, graph_stride_);
-    max_degree_ = graph_stride_ - 1;
-  } else if (graph_name_ == GraphName::hnsw) {
-    utils::load_graph_hnsw(path, graph_, dataset_size_, graph_stride_);
-    max_degree_ = graph_stride_ - 1;
-  } else {
-    throw std::runtime_error("Unknown graph_name specified: " + to_string(graph_name_));
+void Graph::validate() const {
+  bool flag_valid = true;
+  for (size_t i = 0; i < dataset_size_; i++) {
+    index_t index = index_t(i);
+    index_t num_neighbors;
+    index_t* ptr = get_neighbors(index,num_neighbors);
+    for (index_t j = 0; j < num_neighbors; j++) {
+      index_t neighbor = ptr[j];
+      if (neighbor >= dataset_size_) {
+        printf("ERROR: %u has neighbor #%u = %u\n", index, j, neighbor);
+        flag_valid = false;
+        break;
+      }
+    }
+    if (!flag_valid) break;
   }
+
+  printf("Graph valid: %u\n", flag_valid);
 }
+
 
 // save the graph to file
 void Graph::save(std::string path) {
@@ -51,7 +58,6 @@ void Graph::init_graph(size_t dataset_size, size_t max_degree) {
   dataset_size_ = dataset_size;
   max_degree_ = max_degree;
   graph_stride_ = max_degree_ + 1;
-  graph_name_ = GraphName::custom;
 
   // initialize the graph in memory
   try {

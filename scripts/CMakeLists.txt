@@ -12,6 +12,10 @@ add_executable(tune_swarm tune-swarm.cpp)
 target_link_libraries(tune_swarm PRIVATE swarm)
 target_compile_options(tune_swarm PRIVATE -march=native -O3)
 
+# recording metrics (redundancy, requires _RECORD_REDUNDANCY set in common.hpp
+add_executable(swarm_metrics main-swarm-metrics.cpp)
+target_link_libraries(swarm_metrics PRIVATE swarm)
+target_compile_options(swarm_metrics PRIVATE -march=native -O3)
 
 # Start Nodes
 # add_executable(start_nodes main-start-nodes.cpp)

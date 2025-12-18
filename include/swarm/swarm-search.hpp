@@ -200,6 +200,21 @@ class SwarmSearch {
   mutable std::atomic<size_t> metrics_hops_top_{0};
   mutable std::atomic<size_t> metrics_distance_computations_top_{0};
 
+  // #ifdef _RECORD_REDUNDANCY
+  mutable pthread_mutex_t redundancy_mutex_;
+  mutable std::unordered_set<index_t> metrics_list_explored_{};
+  mutable std::unordered_set<index_t> metrics_list_visited_{};
+  mutable std::atomic<size_t> metrics_explored_unique_{0};
+  mutable std::atomic<size_t> metrics_visited_unique_{0};
+  inline void metrics_reset_rundandancy() const {
+    metrics_list_explored_.clear();
+    metrics_list_visited_.clear();
+  }
+  inline void metrics_update_rundundancy() const {
+    metrics_explored_unique_ += metrics_list_explored_.size();
+    metrics_visited_unique_ += metrics_list_visited_.size();
+  }
+
  private:
   // dataset
   const Dataset* dataset_{nullptr};  // non-owning view, cannot change dataset

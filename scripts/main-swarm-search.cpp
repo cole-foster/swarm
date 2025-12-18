@@ -8,6 +8,7 @@
 #include <CLI11.hpp>
 
 #include <datasets.hpp>
+#include <graphs.hpp>
 #include <swarm/swarm-search.hpp>
 using namespace swarm;
 
@@ -20,9 +21,8 @@ int main(int argc, char** argv) {
   std::string dataset_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/spacev1b_base.i8bin.crop_nb_1000000";
   std::string queries_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/query.i8bin";
   std::string gt_path = "/users/cfoste18/scratch/ICDE/datasets/MSSPACEV1B/msspacev-gt-1M";
-  // std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-48-e-800.graph";
-  std::string graph_path = "/users/cfoste18/scratch/ICDE/graph-MSSPACEV1M-d-64.bin";
-  // std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-48-e-800.graph";
+  std::string graph_name = "HNSW";
+  std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-48-e-800.graph";
 
 
   // test parameters
@@ -47,15 +47,17 @@ int main(int argc, char** argv) {
   DS.print_info();
   DS.load_queries(datasets::to_DatasetName(dataset_name), queries_path);
   DS.load_groundtruth(datasets::to_DatasetName(dataset_name), gt_path);
+  graphs::Graph G;
+  G.load(graph_path, graphs::to_GraphName(graph_name));
 
   // load the dataset
-  swarm::DistanceType dist_type = swarm::DistanceType::L2;
-  Dataset dataset(DS.get_data_ptr(), DS.get_dataset_size(), DS.get_dimension(), dist_type);
+  swarm::DistanceType dt = swarm::DistanceType::L2;
+  if (DS.get_distance_type() == datasets::DistanceType::IP) {
+    dt = swarm::DistanceType::IP;
+  }
+  Dataset dataset(DS.get_data_ptr(), DS.get_dataset_size(), DS.get_dimension(), dt);
   dataset.print_info();
-
-  // load the graph
-  printf("Loading graph from: %s\n", graph_path.c_str());
-  Graph graph(graph_path);
+  Graph graph(G.get_graph(), G.get_dataset_size(), G.get_max_degree());
   graph.print_info();
 
   // load the queries

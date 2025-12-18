@@ -48,7 +48,7 @@ Dataset::Dataset(const data_t* data, size_t dataset_size, size_t dimension, Dist
 }
 
 /* add this point to the initialized dataset */
-void Dataset::add_point(const data_t* ptr, index_t index) {
+void Dataset::add_point(index_t index, const data_t* ptr) {
   if (!data_) throw std::runtime_error("No dataset defined!\n");
   if (index >= dataset_size_) throw std::runtime_error("Element index out of bounds: " + std::to_string(index));
   std::memcpy(data_ + index*dimension_, ptr, dimension_*sizeof(data_t));
