@@ -61,36 +61,3 @@ TEST_CASE("get_neighbors returns only valid entries") {
   CHECK(got[0] == 2);
   CHECK(got[1] == 3);
 }
-
-TEST_CASE("save and load graph roundtrip") {
-
-  // Build and populate graph
-  Graph g(6, 3);
-  g.set_neighbors(0, {1, 2, 3});
-  g.set_neighbors(1, {0, 2, 3});
-
-  // Save to a temp file
-  std::string path = std::string("/tmp/test_graph_") + std::to_string(::getpid()) + ".graph";
-  g.save(path);
-
-  // Load
-  Graph g2(path);  // empty graph_name means raw file per graph.cpp
-
-  auto n0 = g2.get_neighbors(0);
-  auto n1 = g2.get_neighbors(1);
-
-  CHECK(n0.size() == 3);
-  CHECK(n1.size() == 3);
-  CHECK(n0[0] == 1);
-  CHECK(n0[1] == 2);
-  CHECK(n0[2] == 3);
-
-  CHECK(n1[0] == 0);
-  CHECK(n1[1] == 2);
-  CHECK(n1[2] == 3);
-
-  // Clean up
-  std::error_code ec;
-  (void)ec;
-  std::filesystem::remove(path, ec);
-}

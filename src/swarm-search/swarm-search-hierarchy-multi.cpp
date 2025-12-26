@@ -19,7 +19,7 @@ void SwarmSearch::search_hierarchy_multi(const std::vector<const data_t*>& queri
                                    std::vector<double>& latencies) {
   if (!thread_pool_) throw std::runtime_error("ERROR: SwarmSearch, threads not initialized");
   if (!graph_top_) throw std::runtime_error("ERROR: SwarmSearch, no top layer graph given");
-  thread_pool_->search(queries, thread_main_hierarchy, results, latencies);
+  thread_pool_->search(queries, thread_main_hierarchy_multi, results, latencies);
   return;
 }
 
@@ -67,12 +67,11 @@ void* thread_main_hierarchy_multi(void* arg) {
 
     //======================================================================
     // search top layer graph to get start nodes
-    auto top_candidates = searcher.beam_search_hierarchy_multi_top_((*pool.queries_)[q], start_nodes, visited_list, team_list);
+    auto top_candidates = searcher.beam_search_hierarchy_multi_top_((*pool.queries_)[q], start_nodes, visited_list);
 
     //======================================================================
     // search over bottom layer (full) graph
-    index_t start_node = top_candidates.at(0)->id;
-    auto candidates = searcher.beam_search_hierarchy_multi_((*pool.queries_)[q], {start_node}, visited_list, team_list, team_tally);
+    auto candidates = searcher.beam_search_hierarchy_multi_((*pool.queries_)[q], top_candidates, team_list, team_tally);
 
     // merge the queues
     pthread_mutex_lock(mutex);  // lock
@@ -105,6 +104,7 @@ void* thread_main_hierarchy_multi(void* arg) {
 }  // fn thread_main_hierarchy
 
 
+
 // MARK: TOP SEARCH
 ///@brief Search to get start node from top layer. Shared visited list
 ///
@@ -115,7 +115,7 @@ void* thread_main_hierarchy_multi(void* arg) {
 ///@return Beam
 ///
 Beam SwarmSearch::beam_search_hierarchy_multi_top_(const data_t* query, const std::vector<index_t>& start_nodes,
-                                             TagArray& visited_list, TagArrayShared& shared_list) const {
+                                             TagArray& visited_list) const {
   visited_list.reset();
 
   size_t max_beam_size = std::max(beam_width_top_, k_top_);
@@ -128,9 +128,9 @@ Beam SwarmSearch::beam_search_hierarchy_multi_top_(const data_t* query, const st
   // Examine the start nodes
   for (const index_t& start_node : start_nodes) {
     float dist = compute_distance_(query, start_node);
-#ifdef _RECORD_METRICS
-    local_distances++;
-#endif
+    #ifdef _RECORD_METRICS
+        local_distances++;
+    #endif
     visited_list.insert(start_node);  // local visited list
     beam.insert(start_node, dist);
   }
@@ -154,8 +154,9 @@ Beam SwarmSearch::beam_search_hierarchy_multi_top_(const data_t* query, const st
 
     // iterate through the neighbors
     index_t num_neighbors;
-    index_t* neighbors = get_neighbors_top_(current_node, num_neighbors);
+    const index_t* neighbors = get_neighbors_top_(current_node, num_neighbors);
     for (size_t i = 0; i < num_neighbors; i++) {
+      if (max_neighbors_top_ > 0 && i >= max_neighbors_top_) break;
       index_t neighbor_node = neighbors[i];
 
       // skip if already visited by this search
@@ -173,6 +174,10 @@ Beam SwarmSearch::beam_search_hierarchy_multi_top_(const data_t* query, const st
 #ifdef _RECORD_METRICS
   metrics_hops_top_.fetch_add(num_steps - 1);
   metrics_distance_computations_top_.fetch_add(local_distances);
+
+  /* also add to the overall distances */
+  metrics_hops_.fetch_add(num_steps - 1);
+  metrics_distance_computations_.fetch_add(local_distances);
 #endif
 
   beam.resize(k_top_);
@@ -183,8 +188,7 @@ Beam SwarmSearch::beam_search_hierarchy_multi_top_(const data_t* query, const st
 // MARK: SEARCH
 // Swarm Search: normal beam search, no communication across threads
 // the shared list acts as a shared visited list
-Beam SwarmSearch::beam_search_hierarchy_multi_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
-                                         TagArrayShared& shared_list, std::atomic<uint>& tally) const {
+Beam SwarmSearch::beam_search_hierarchy_multi_(const data_t* query, Beam& beam, TagArrayShared& shared_list, std::atomic<uint>& tally) const {
   // visited_list.reset();
 
 #ifdef _RECORD_METRICS
@@ -192,15 +196,14 @@ Beam SwarmSearch::beam_search_hierarchy_multi_(const data_t* query, const std::v
 #endif
 
   size_t max_beam_size = std::max(beam_width_, k_);
-  Beam beam(max_beam_size);
-  for (const index_t& start_node : start_nodes) {
-    float dist = compute_distance_(query, start_node);
-#ifdef _RECORD_METRICS
-    local_distances++;
-#endif
-    shared_list.insert(start_node);  // shared visited list
-    beam.insert(start_node, dist);
+  beam.resize(max_beam_size);
+  beam.reset_marks();
+  for (size_t i = 0; i < beam.size(); i++) {
+    size_t next_beam_pos = beam.get_next_and_mark();
+    const Candidate& start_node = *beam.at(next_beam_pos);
+    shared_list.insert(start_node.id); // mark as visited already so noone takes
   }
+  beam.reset_marks();
 
   //> Perform the beam search loop
   bool flag_tallied = false;
@@ -234,7 +237,7 @@ Beam SwarmSearch::beam_search_hierarchy_multi_(const data_t* query, const std::v
 
     // iterate through the neighbors
     index_t num_neighbors;
-    index_t* neighbors = get_neighbors_(current_node, num_neighbors);
+    const index_t* neighbors = get_neighbors_(current_node, num_neighbors);
     for (size_t i = 0; i < num_neighbors; i++) {
       index_t neighbor_node = neighbors[i];
 

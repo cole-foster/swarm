@@ -149,7 +149,7 @@ Beam SwarmSearch::beam_search_beam_(const data_t* query, const std::vector<index
 
     // iterate through the neighbors
     index_t num_neighbors;
-    index_t* neighbors = get_neighbors_(current_node, num_neighbors);
+    const index_t* neighbors = get_neighbors_(current_node, num_neighbors);
     for (size_t i = 0; i < num_neighbors; i++) {
       index_t neighbor_node = neighbors[i];
 

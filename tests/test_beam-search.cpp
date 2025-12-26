@@ -141,8 +141,8 @@ TEST_CASE("Testing search on small dataset and knn graph") {
       index_t sz = 23;
       std::vector<const data_t*> queries(sz);
       for (index_t x = 0; x < sz; x++) {
-          index_t val = st + x;
-          queries[x] = dataset.get_index_data_ptr(val);
+        index_t val = st + x;
+        queries[x] = dataset.get_index_data_ptr(val);
       }
       std::vector<std::vector<pair_t>> reses;
       std::vector<double> lats;

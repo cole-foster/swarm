@@ -9,6 +9,7 @@
 #include <datasets.hpp>
 #include <graphs.hpp>
 #include <swarm/swarm-search.hpp>
+#include <swarm/start-nodes.hpp>
 using namespace swarm;
 
 struct Engine {
@@ -69,6 +70,7 @@ int main(int argc, char** argv) {
   app.add_option("-G,--graph_path", graph_path, "path to the graph");
 
   /* swarm options */
+  /* if 1 option given for num_threads and num_teams, then iterate through beam_width */
   std::vector<size_t> vec_num_threads_per_team = {1};
   app.add_option("-m,--num_threads", vec_num_threads_per_team, "vec_num_threads_per_team");
   std::vector<size_t> vec_num_teams = {1};
@@ -76,11 +78,12 @@ int main(int argc, char** argv) {
   std::string search_type = "v";
   app.add_option("-s", search_type, "i: independent, e: explored, b: beam, v:visited");
   size_t max_tally = 0;
-  // app.add_option("--mt", max_tally, "max_tally");
+  app.add_option("--mt", max_tally, "max_tally");
   std::vector<size_t> vec_beam_width = {32};
   app.add_option("-b", vec_beam_width, "beam_width for swarm search");
+  size_t num_starts = 32;
+  app.add_option("--num_starts", num_starts, "num start nodes for each search");
   CLI11_PARSE(app, argc, argv);
-  // if (max_tally == 0) max_tally = num_threads_per_team; 
 
   /* load the dataset, queries, GT, etc from file */
   datasets::Dataset<float> DS;
@@ -102,8 +105,15 @@ int main(int argc, char** argv) {
   graph.print_info();
   graph.validate();
 
-  /* setup the searcher */
+  /* setup the searcher and select start nodes*/
   SwarmSearch searcher(&dataset, &graph);
+  {
+    StartNodes start_selector(&graph);
+    for (uint i = 0; i < swarm::MAX_CORES; i++) {
+      auto starts = start_selector.select_random(num_starts, i);
+      searcher.set_start_nodes(i, starts);
+    }
+  }
 
   /* prep the Engine */
   Engine engine;
@@ -156,38 +166,24 @@ int main(int argc, char** argv) {
   // MARK: OPT
   /* Optimize for each level of recall */
   printf("Graph: %s\n", graph_path.c_str());
-  printf("Dataset, N, D, T, k, threads_per_team, num_teams, search_type, max_tally, beam_width, explored, visited, ave_hops, ave_distances, ave latency, throughput, recall\n");
+  printf("Dataset, N, D, T, k, threads_per_team, num_teams, num_starts, search_type, max_tally, beam_width, explored, visited, ave_hops, ave_distances, ave latency, throughput, recall\n");
   fflush(stdout);
 
-  /* scenario type */
-  size_t num_runs;
-  if (vec_num_threads_per_team.size() == 1) { /* run through the beam sizes for one scenario */
-    num_runs = vec_beam_width.size();
-  } else {
-    num_runs = std::min(std::min(vec_num_threads_per_team.size(), vec_num_teams.size()), vec_beam_width.size());
-  }
-
   /* run each scenario  */
+  size_t num_runs = std::min(vec_num_threads_per_team.size(), vec_num_teams.size());
   for (size_t i = 0; i < num_runs; i++) {
-    size_t beam_width;
-    if (vec_num_threads_per_team.size() == 1) { /* run through the beam sizes for one scenario */
-      engine.num_threads_per_team = vec_num_threads_per_team[0];
-      engine.num_teams = vec_num_teams[0];
-      beam_width = vec_beam_width[i];
-    } else {
-      engine.num_threads_per_team = vec_num_threads_per_team[i];
-      engine.num_teams = vec_num_teams[i];
-      beam_width = vec_beam_width[i];
-    }
+    engine.num_threads_per_team = vec_num_threads_per_team[i];
+    engine.num_teams = vec_num_teams[i];
     searcher.spawn_threads(engine.num_threads_per_team, engine.num_teams); 
 
     /* eval and output stats */
-    // eval_recall(beam_width); // skip warmup trial
+    size_t beam_width = vec_beam_width[i];
+    eval_recall(beam_width); // skip warmup trial
     eval_recall(beam_width);
 
     /* print the stats */
     printf("%s, %lu, %lu, ", dataset_name.c_str(), dataset.get_dataset_size(), dataset.get_dimension());
-    printf("%lu, %lu, %lu, %lu, %s, %lu, ", engine.num_queries, k, engine.num_threads_per_team, engine.num_teams, search_type.c_str(), max_tally);
+    printf("%lu, %lu, %lu, %lu, %lu, %s, %lu, ", engine.num_queries, k, engine.num_threads_per_team, engine.num_teams, num_starts, search_type.c_str(), max_tally);
     printf("%lu, %.2f, %.2f, %.2f, %.2f, %.4f, %.2f, %.4f\n", beam_width, engine.explored_unique, engine.visited_unique, engine.ave_hops, engine.ave_distances, engine.ave_latency, engine.throughput, engine.ave_recall);
     fflush(stdout);
     searcher.kill_threads();

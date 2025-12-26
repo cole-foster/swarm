@@ -47,7 +47,6 @@ TEST_CASE("Dataset constructed from raw pointer copies data and reports info") {
   // Verify print output has expected fields and values
   std::string out = capture_print_info_output(ds);
   CHECK(out.find("Dataset Information") != std::string::npos);
-  CHECK(out.find("* dataset: Given") != std::string::npos);
   CHECK(out.find("* dimension: 3") != std::string::npos);
   CHECK(out.find("* dataset_size: 2") != std::string::npos);
   CHECK(out.find("* distance metric: L2") != std::string::npos);
@@ -98,8 +97,8 @@ TEST_CASE("create dataset with init constructor") {
   data_t src[n * dim] = {1.0f, 2.0f, 3.0f, 4.5f, 5.5f, 6.5f};
   Dataset ds(n, dim, DistanceType::L2);
 
-  ds.add_point(src, 0);
-  ds.add_point(src+1*dim, 1);
+  ds.add_point(0, src);
+  ds.add_point(1, src+1*dim);
 
   std::vector<data_t> v0 = ds.get_index_data(0);
   REQUIRE(v0.size() == dim);

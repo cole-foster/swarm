@@ -64,7 +64,7 @@ void* thread_main_visited(void* arg) {
   while (q < pool.num_queries_) {
     // perform the search over the graph
     auto candidates =
-        searcher.beam_search_visited_((*pool.queries_)[q], start_nodes, visited_list, team_list, team_tally);
+        searcher.beam_search_visited_((*pool.queries_)[q], start_nodes, visited_list, team_list, team_tally, (size_t) q, thread_id);
 
     // merge the queues
     pthread_mutex_lock(mutex);  // lock
@@ -104,7 +104,7 @@ void* thread_main_visited(void* arg) {
 // the shared list acts as a shared visited list
 Beam SwarmSearch::beam_search_visited_(const data_t* query, const std::vector<index_t>& start_nodes,
                                        TagArray& visited_list, TagArrayShared& shared_list,
-                                       std::atomic<uint>& tally) const {
+                                       std::atomic<uint>& tally, size_t query_id, size_t worker_id) const {
   // visited_list.reset(); not using this here, shared visited list
 
 #ifdef _RECORD_METRICS
@@ -115,7 +115,6 @@ Beam SwarmSearch::beam_search_visited_(const data_t* query, const std::vector<in
   std::unordered_set<index_t> local_explored_list;
   std::unordered_set<index_t> local_visited_list;
 #endif
-
 
   size_t max_beam_size = std::max(beam_width_, k_);
   Beam beam(max_beam_size);
@@ -172,7 +171,7 @@ Beam SwarmSearch::beam_search_visited_(const data_t* query, const std::vector<in
 
     // iterate through the neighbors
     index_t num_neighbors;
-    index_t* neighbors = get_neighbors_(current_node, num_neighbors);
+    const index_t* neighbors = get_neighbors_(current_node, num_neighbors);
     for (size_t i = 0; i < num_neighbors; i++) {
       index_t neighbor_node = neighbors[i];
 
@@ -194,6 +193,10 @@ Beam SwarmSearch::beam_search_visited_(const data_t* query, const std::vector<in
 #ifdef _RECORD_METRICS
   metrics_hops_.fetch_add(local_hops);
   metrics_distance_computations_.fetch_add(local_distances);
+  if(metrics_per_query) {
+    metrics_per_query_hops_[query_id][worker_id] = local_hops;
+    metrics_per_query_distances_[query_id][worker_id] = local_distances;
+  }
 #endif
 #ifdef _RECORD_REDUNDANCY
   pthread_mutex_lock(&redundancy_mutex_);  // lock

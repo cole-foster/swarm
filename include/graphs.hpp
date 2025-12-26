@@ -21,6 +21,7 @@
 namespace graphs {
 
 using uint = uint32_t;
+const uint INVALID_INDEX = std::numeric_limits<uint>::max();
 inline bool file_exists(std::string filename) {
   struct stat buffer;
   return (stat(filename.c_str(), &buffer) == 0);
@@ -65,6 +66,8 @@ void save_graph_fixed_degree(std::string path, uint*& graph, size_t num_rows, si
 void load_graph_hnsw(std::string path, uint*& graph, size_t& num_rows, size_t& num_cols);
 void load_graph_parlayann(std::string path, uint*& graph, size_t& num_rows, size_t& num_cols);
 void load_graph_deg(std::string path, uint*& graph, size_t& num_rows, size_t& num_cols);
+void load_array(std::string path, std::vector<uint>& array, size_t& num_elements);
+void save_array(std::string path, std::vector<uint>& array, size_t& num_elements);
 
 // MARK: GRAPH
 class Graph {
@@ -78,7 +81,25 @@ class Graph {
 
  public:
   Graph() {};
+  Graph(size_t dataset_size, size_t max_degree) {
+    init(dataset_size, max_degree);
+  }
   ~Graph() { clear(); }
+
+  /* initialize a graph in memory */
+  inline void init(size_t dataset_size, size_t max_degree) {
+    dataset_size_ = dataset_size;
+    max_degree_ = max_degree;
+    graph_stride_ = max_degree_ + 1;
+    try {
+      graph_ = new uint[dataset_size_ * graph_stride_];
+    } catch (const std::bad_alloc& e) {
+      throw std::runtime_error("Allocation failed, num_bytes = " +
+          std::to_string(dataset_size_ * graph_stride_ * sizeof(uint)));
+    }
+    std::memset(graph_, INVALID_INDEX, dataset_size_ * graph_stride_ * sizeof(uint));
+  }
+
 
   inline void clear() {
     if (graph_) delete[] graph_;
@@ -92,7 +113,17 @@ class Graph {
     printf(" * max_degree: %lu\n", max_degree_);
   }
 
-  /* getters & setters */
+  /* setters */
+  inline void set_neighbors(uint index, const std::vector<uint>& neighbors) {
+    if (index >= dataset_size_) throw std::runtime_error("error: index exceeded dataset size");
+    uint num_neighbors = (uint) neighbors.size();
+    if (num_neighbors > max_degree_) num_neighbors = max_degree_;
+    graph_[index * graph_stride_] = num_neighbors;
+    memcpy((graph_ + index * graph_stride_ + 1), neighbors.data(), num_neighbors * sizeof(uint));
+    return;
+  }
+
+  /* getters */
   inline size_t get_dataset_size() const { return dataset_size_; }
   inline size_t get_max_degree() const { return max_degree_; }
   inline const uint* get_graph() const { return graph_; }
@@ -440,5 +471,48 @@ void load_graph_deg(std::string path, uint*& graph, size_t& num_rows, size_t& nu
   input_file.close();
   return;
 };  // fn load_graph_parlaynn
+
+
+
+
+/* load an array of uint */
+void load_array(std::string path, std::vector<uint>& array) {
+  std::ifstream input_file(path, std::ios::binary);
+  if (!input_file.is_open()) {
+    throw std::runtime_error("Unable to open file: " + path);
+  }
+
+  // Read the num rows (first 4 bytes, i.e., an uint32_t)
+  uint32_t num_elements;
+  input_file.read(reinterpret_cast<char*>(&num_elements), sizeof(uint32_t));
+
+  // Write all the vectors to file
+  array.resize(num_elements);
+  input_file.read(reinterpret_cast<char*>(array.data()), num_elements * sizeof(uint));
+  input_file.close();
+  return;
+}
+
+
+
+/* save an array of uint */
+void save_array(std::string path, const std::vector<uint>& array) {
+  std::ofstream output_file(path, std::ios::binary);
+  if (!output_file.is_open()) {
+    throw std::runtime_error("Unable to open file: " + path);
+  }
+
+  // Write the num rows (first 4 bytes, i.e., an uint32_t)
+  uint32_t num_elements = (uint32_t) array.size();
+  output_file.write(reinterpret_cast<char*>(&num_elements), sizeof(uint32_t));
+
+  // Write all the vectors to file
+  output_file.write(reinterpret_cast<const char*>(array.data()), num_elements * sizeof(uint));
+  output_file.close();
+  return;
+}
+
+
+
 
 };  // namespace graphs

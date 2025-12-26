@@ -101,7 +101,7 @@ std::priority_queue<pair_t> BeamSearch::beam_search_(const data_t* query_ptr, Ta
 
     // iterate through the neighbors
     index_t num_neighbors;
-    index_t* neighbors = get_neighbors_(current_node, num_neighbors);
+    const index_t* neighbors = get_neighbors_(current_node, num_neighbors);
     for (size_t i = 0; i < num_neighbors; i++) {
       index_t neighbor_node = neighbors[i];
 

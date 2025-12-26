@@ -23,7 +23,8 @@ class StartNodes {
   StartNodes(const Graph* graph) : graph_(graph), dataset_size_(graph->get_dataset_size()) {};
 
   std::vector<index_t> select_random(size_t num_starts, size_t seed = DEFAULT_START_NODE_SEED);
-  // std::vector<index_t> select_hubs(size_t num_starts);
+  std::vector<index_t> select_hubs(size_t num_starts);
+  std::vector<index_t> select_reachability(size_t num_starts);
   // std::vector<index_t> select_medians(size_t num_starts);
 
  private:

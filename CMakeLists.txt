@@ -15,17 +15,20 @@ elseif(MSVC)
 	add_compile_options(-O3)
 endif()
 
-# Create the static library for swarm
-file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
-add_library(swarm STATIC ${SOURCES})
-target_include_directories(swarm PUBLIC include)
-
 # find openmp
 # Enable OpenMP for this target
 find_package(OpenMP REQUIRED)
 if(NOT OpenMP_CXX_FOUND)
     message(FATAL_ERROR "OpenMP not found")
 endif()
+
+# Create the static library for swarm
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
+add_library(swarm STATIC ${SOURCES})
+target_include_directories(swarm PUBLIC include)
+target_link_libraries(swarm PUBLIC OpenMP::OpenMP_CXX)
+
+
 
 # add the scripts
 add_subdirectory(scripts)

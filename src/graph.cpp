@@ -30,7 +30,7 @@ void Graph::validate() const {
   for (size_t i = 0; i < dataset_size_; i++) {
     index_t index = index_t(i);
     index_t num_neighbors;
-    index_t* ptr = get_neighbors(index,num_neighbors);
+    const index_t* ptr = get_neighbors(index,num_neighbors);
     for (index_t j = 0; j < num_neighbors; j++) {
       index_t neighbor = ptr[j];
       if (neighbor >= dataset_size_) {
@@ -39,7 +39,7 @@ void Graph::validate() const {
         break;
       }
     }
-    if (!flag_valid) break;
+    // if (!flag_valid) break;
   }
 
   printf("Graph valid: %u\n", flag_valid);
@@ -67,7 +67,7 @@ void Graph::init_graph(size_t dataset_size, size_t max_degree) {
   }
 
   // set all values to INVALID_INDEX
-  memset(graph_, INVALID_INDEX, dataset_size_ * graph_stride_ * sizeof(index_t));
+  memset(graph_, 0, dataset_size_ * graph_stride_ * sizeof(index_t));
 }
 
 // set the neighbors in the graph
@@ -100,15 +100,17 @@ std::vector<index_t> Graph::get_neighbors(index_t index) const {
 
   // copy the neighbors from graph to vector
   index_t num_neighbors;
-  index_t* neighbors_ptr = get_neighbors(index, num_neighbors);
+  const index_t* neighbors_ptr = get_neighbors(index, num_neighbors);
   std::vector<index_t> neighbors(num_neighbors);
   memcpy(neighbors.data(), neighbors_ptr, num_neighbors*sizeof(index_t));
   return neighbors;
 }
 
-index_t* Graph::get_neighbors(index_t index, index_t& num_neighbors) const {
+const index_t* Graph::get_neighbors(index_t index, index_t& num_neighbors) const {
+  // if (!graph_) throw std::runtime_error("No graph defined!\n");
+  // if (index >= dataset_size_) throw std::runtime_error("Element is out of bounds!\n");
   num_neighbors = *(graph_ + index*graph_stride_);
-  return graph_ + index*graph_stride_ + 1;
+  return (graph_ + index*graph_stride_ + 1);
 }
 
 }  // namespace swarm

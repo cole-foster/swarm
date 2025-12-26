@@ -31,7 +31,7 @@ SwarmSearch::~SwarmSearch() {
   kill_threads();
 }
 
-void SwarmSearch::set_params(size_t k, size_t beam_width, size_t max_tally, size_t max_steps) {
+void SwarmSearch::set_params(size_t k, size_t beam_width, size_t max_steps, size_t max_tally) {
   k_ = k;
   beam_width_ = beam_width;
   // if (beam_width_ < k_) beam_width_ = k;
@@ -48,9 +48,10 @@ void SwarmSearch::set_params(size_t k, size_t beam_width, size_t max_tally, size
 }
 
 
-void SwarmSearch::set_params_top(size_t k, size_t beam_width, size_t max_steps) {
+void SwarmSearch::set_params_top(size_t k, size_t beam_width, size_t max_neighbors, size_t max_steps) {
   k_top_ = k;
   beam_width_top_ = beam_width;
+  max_neighbors_top_ = max_neighbors;
   max_steps_top_ = max_steps;
 }
 

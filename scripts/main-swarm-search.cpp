@@ -24,7 +24,6 @@ int main(int argc, char** argv) {
   std::string graph_name = "HNSW";
   std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-48-e-800.graph";
 
-
   // test parameters
   size_t num_threads_per_team = 1;
   app.add_option("--num_threads", num_threads_per_team, "num_threads_per_team");

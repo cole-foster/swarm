@@ -39,9 +39,17 @@ class Graph {
   void init_graph(size_t dataset_size, size_t degree);
   void set_neighbors(index_t index, const std::vector<index_t>& neighbors);
   std::vector<index_t> get_neighbors(index_t index) const;
-  index_t* get_neighbors(index_t index, index_t& num_neighbors) const;
+  const index_t* get_neighbors(index_t index, index_t& num_neighbors) const;
 
   void validate() const;
+
+  inline void fix() {
+    for (index_t i = 0; i < (index_t) dataset_size_; i++) {
+      if (graph_[i*graph_stride_ + 1] >= dataset_size_) { // invalid
+        graph_[i*graph_stride_] = 0;
+      }
+    }
+  }
 
   // get/set
   size_t get_dataset_size() const { return dataset_size_; }

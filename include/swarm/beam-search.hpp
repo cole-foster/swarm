@@ -133,7 +133,7 @@ class BeamSearch {
     return dataset_->compute_distance(index1_ptr, index2_ptr);
   }
 
-  inline index_t* get_neighbors_(index_t index, index_t& num_neighbors) const {
+  inline const index_t* get_neighbors_(index_t index, index_t& num_neighbors) const {
     return graph_->get_neighbors(index, num_neighbors);
   }
 

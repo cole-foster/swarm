@@ -10,6 +10,7 @@
 #include <datasets.hpp>
 #include <graphs.hpp>
 #include <swarm/swarm-search.hpp>
+#include <swarm/start-nodes.hpp>
 using namespace swarm;
 
 // func!
@@ -82,11 +83,12 @@ int main(int argc, char** argv) {
   std::string search_type = "v";
   app.add_option("-s", search_type, "i: independent, e: explored, b: beam, v:visited");
   size_t max_tally = 0;
-  // app.add_option("--mt", max_tally, "max_tally");
+  app.add_option("--mt", max_tally, "max_tally");
   size_t beam_width = 32;
   app.add_option("-b", beam_width, "starting beam_width");
+  size_t num_starts = 32;
+  app.add_option("--num_starts", num_starts, "num start nodes for each search");
   CLI11_PARSE(app, argc, argv);
-  // if (max_tally == 0) max_tally = num_threads_per_team; 
 
   /* load the dataset, queries, GT, etc from file */
   datasets::Dataset<float> DS;
@@ -110,6 +112,13 @@ int main(int argc, char** argv) {
 
   /* setup the searcher */
   SwarmSearch searcher(&dataset, &graph);
+  {
+    StartNodes start_selector(&graph);
+    for (uint i = 0; i < swarm::MAX_CORES; i++) {
+      auto starts = start_selector.select_random(num_starts, i);
+      searcher.set_start_nodes(i, starts);
+    }
+  }
 
   /* prep the Engine */
   Engine engine;
@@ -158,7 +167,7 @@ int main(int argc, char** argv) {
   // MARK: OPT
   /* Optimize for each level of recall */
   printf("Graph: %s\n", graph_path.c_str());
-  printf("Dataset, N, D, T, k, threads_per_team, num_teams, search_type, max_tally, target_recall, beam_width, ave_hops, ave_distances, ave latency, throughput, recall\n");
+  printf("Dataset, N, D, T, k, threads_per_team, num_teams, num_starts, search_type, max_tally, target_recall, beam_width, ave_hops, ave_distances, ave latency, throughput, recall\n");
   fflush(stdout);
   for (size_t k : vec_k) {
     engine.k = k;
@@ -181,7 +190,7 @@ int main(int argc, char** argv) {
 
         /* print the stats */
         printf("%s, %lu, %lu, ", dataset_name.c_str(), dataset.get_dataset_size(), dataset.get_dimension());
-        printf("%lu, %lu, %lu, %lu, %s, %lu, ", engine.num_queries, k, engine.num_threads_per_team, engine.num_teams, search_type.c_str(), max_tally);
+        printf("%lu, %lu, %lu, %lu, %lu, %s, %lu, ", engine.num_queries, k, engine.num_threads_per_team, engine.num_teams, num_starts, search_type.c_str(), max_tally);
         printf("%.3f, %lu, %.2f, %.2f, %.4f, %.2f, %.4f\n", target_recall, beam_width, engine.ave_hops, engine.ave_distances, engine.ave_latency, engine.throughput, engine.ave_recall);
         fflush(stdout);
         searcher.kill_threads();
