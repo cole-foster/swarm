@@ -40,6 +40,7 @@ class Graph {
   void set_neighbors(index_t index, const std::vector<index_t>& neighbors);
   std::vector<index_t> get_neighbors(index_t index) const;
   const index_t* get_neighbors(index_t index, index_t& num_neighbors) const;
+  index_t get_num_neighbors(index_t index) const;
 
   void validate() const;
 

@@ -113,4 +113,8 @@ const index_t* Graph::get_neighbors(index_t index, index_t& num_neighbors) const
   return (graph_ + index*graph_stride_ + 1);
 }
 
+index_t Graph::get_num_neighbors(index_t index) const {
+  return *(graph_ + index*graph_stride_);
+}
+
 }  // namespace swarm

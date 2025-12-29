@@ -59,6 +59,10 @@ SwarmSearchThreadPool::SwarmSearchThreadPool(const SwarmSearch* searcher, size_t
       thread_info_.emplace_back(searcher_, (this), thread_id, team_id);
     }
   }
+  /* tmp: adding threads per team */
+  for (auto& v : thread_info_) {
+    v.num_threads_per_team_ = num_threads_per_team_;
+  }
   threads_.resize(num_threads_);
 }
 

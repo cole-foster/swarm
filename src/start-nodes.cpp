@@ -18,12 +18,29 @@ namespace swarm {
 
 // select random nodes
 std::vector<index_t> StartNodes::select_random(size_t num_starts, size_t seed) {
-    std::vector<index_t> nodes;
-    srand(seed);
-    for (size_t i = 0; i < num_starts; i++) {
-        nodes.push_back(rand() % dataset_size_);
+  // printf("selecting...\n");
+
+  /* only selecting valid nodes (degree > 0) as start nodes */
+  std::vector<index_t> valid_nodes;
+  for (size_t i = 0; i < dataset_size_; i++) {
+    index_t node = index_t(i);
+    if (graph_->get_num_neighbors(node) > 0) {
+      valid_nodes.push_back(node);
     }
-    return nodes;
+  }
+  size_t num_valid_nodes = valid_nodes.size();
+
+  /* select unique start nodes */
+  srand(seed);
+  std::vector<index_t> nodes;
+  while (nodes.size() < num_starts) {
+    size_t node_id = rand() % num_valid_nodes;
+    index_t node = valid_nodes[node_id];
+    if (std::find(nodes.begin(), nodes.end(), node) == nodes.end()) {
+      nodes.push_back(node);
+    }
+  }
+  return nodes;
 }
 
 /* find the nodes with the highest in-degree */

@@ -25,6 +25,7 @@ struct Engine {
   size_t num_threads_per_team = 1;
   size_t num_teams = 1;
   std::string search_type = "v";
+  size_t max_steps = 10000;
   size_t max_tally = 0;
   size_t top_beam_width = 1;
   size_t top_max_degree = 32;
@@ -57,6 +58,7 @@ struct Engine {
 };
 
 int main(int argc, char** argv) {
+  printf("START!... ...\n");
   CLI::App app{"evaluating swarm search"};
 
   /* dataset options */
@@ -72,9 +74,9 @@ int main(int argc, char** argv) {
   /* search options */
   size_t k = 10;
   app.add_option("-k", k, "k for knn");
-  std::string graph_name = "HNSW";
+  std::string graph_name = "VAMANA";
   app.add_option("--gn", graph_name, "path to the graph");
-  std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-hnsw-M-32-e-800.graph";
+  std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-Vamana-R-96-L-256-a-1.2-two_pass-0.graph";
   app.add_option("-G,--graph_path", graph_path, "path to the graph");
   double target_recall = 0.99;
   app.add_option("-a,--recall", target_recall, "target recalls to tune to");
@@ -94,9 +96,9 @@ int main(int argc, char** argv) {
   /* top graph options */
   std::string top_graph_name = "NONE";
   app.add_option("--top_gn", top_graph_name, "name of top_graph");
-  std::string top_graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-subsets-hsp-d-128-s-1024.graph";
+  std::string top_graph_path = ""; //"/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-subsets-hsp-d-128-s-1024.graph";
   app.add_option("--top_gp", top_graph_path, "path to the graph");
-  std::string top_graph_pivots = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-subsets-hsp-d-128-s-1024.pivots";
+  std::string top_graph_pivots = ""; //"/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-subsets-hsp-d-128-s-1024.pivots";
   app.add_option("--top_pivs", top_graph_pivots, "path to pivot ordering");
   size_t subset_size = 1024;
   app.add_option("--ss", subset_size, "subset_size for top graph");
@@ -106,9 +108,11 @@ int main(int argc, char** argv) {
   app.add_option("--top_beam", vec_top_beam_width, "top_beam_width");
   
   /* start node options */
-  size_t num_starts = 1; // within the top graph
+  size_t num_starts = 16; // within the top graph
   app.add_option("--num_starts", num_starts, "num random start nodes for each search");
   CLI11_PARSE(app, argc, argv);
+
+  printf("Beginning... ...\n");
 
   /* load the dataset, queries, GT, etc from file */
   datasets::Dataset<float> DS;
@@ -129,24 +133,25 @@ int main(int argc, char** argv) {
   dataset.print_info();
   Graph graph(G.get_graph(), G.get_dataset_size(), G.get_max_degree());
   graph.print_info();
-  // graph.validate();
+  graph.validate();
 
   // MARK: STARTS
   /* setup the searcher */
+  printf("Setup searcher...\n");
   SwarmSearch searcher(&dataset, &graph);
   Graph* top_graph = nullptr;
 
   /* add hierarchy if needed */
   if (graphs::file_exists(top_graph_path)) {
-    printf("Selecting for top layer graph \n");
+    printf("Adding top layer graph \n");
     graphs::Graph top_G;
     top_G.load(top_graph_path, graphs::to_GraphName(top_graph_path));
     top_graph = new Graph(top_G.get_graph(), top_G.get_dataset_size(), top_G.get_max_degree());
     top_graph->print_info();
     top_graph->fix();
-    // top_graph.validate();
     searcher.set_top_layer_graph(top_graph);
-    {
+    if (graphs::file_exists(top_graph_pivots)) { /* multi-hierarchy start nodes */
+      printf("* selecting from separate components\n");
       std::vector<uint> pivot_ordering;
       graphs::load_array(top_graph_pivots, pivot_ordering);
 
@@ -180,12 +185,17 @@ int main(int argc, char** argv) {
         /* set it */
         searcher.set_start_nodes_top(i, start_nodes);
       }
+    } else {
+      printf("Selecting for random, top graph\n");
+      StartNodes start_selector(top_graph);
+      for (uint i = 0; i < swarm::MAX_CORES; i++) {
+        auto starts = start_selector.select_random(num_starts, i);
+        searcher.set_start_nodes_top(i, starts);
+      }
     }
-
   } else {
     printf("Selecting for random, no top graph\n");
     StartNodes start_selector(&graph);
-    /* random start nodes */
     for (uint i = 0; i < swarm::MAX_CORES; i++) {
       auto starts = start_selector.select_random(num_starts, i);
       searcher.set_start_nodes(i, starts);
@@ -205,8 +215,8 @@ int main(int argc, char** argv) {
   /* setup the evaluation lambda function */
   auto eval_recall = [&engine](size_t beam_width) {
     std::vector<const float*> queries = engine.dataset->get_queries();
-    engine.searcher->set_params(engine.k, beam_width, engine.max_tally);
-    engine.searcher->set_params_top(engine.k, engine.top_beam_width, engine.top_max_degree);
+    engine.searcher->set_params(engine.k, beam_width, engine.max_steps, engine.max_tally);
+    engine.searcher->set_params_top(4*engine.num_threads_per_team, engine.top_beam_width, engine.top_max_degree);
     engine.searcher->metrics_distance_computations_.store(0);
     engine.searcher->metrics_hops_.store(0);
     engine.searcher->metrics_distance_computations_top_.store(0);
@@ -215,9 +225,10 @@ int main(int argc, char** argv) {
     /* perform the search */
     auto tStart = std::chrono::high_resolution_clock::now();
     if (engine.searcher->has_top_layer_graph()) {
-      engine.searcher->search_hierarchy_multi(queries, engine.vec_results, engine.vec_latencies);
+      engine.searcher->search_hierarchy(queries, engine.vec_results, engine.vec_latencies);
+      // engine.searcher->search_hierarchy_multi(queries, engine.vec_results, engine.vec_latencies);
     } else {
-      engine.searcher->search_visited(queries, engine.vec_results, engine.vec_latencies);
+    engine.searcher->search_visited(queries, engine.vec_results, engine.vec_latencies);
     }
     auto tEnd = std::chrono::high_resolution_clock::now();
 
@@ -259,6 +270,7 @@ int main(int argc, char** argv) {
         beam_width = optimize_V(eval_recall, target_recall, beam_width, 1, 4096);
 
         /* eval and output stats */
+        searcher.setup_per_query_dist(engine.num_queries, engine.num_threads_per_team);
         eval_recall(beam_width);
 
         /* print the stats */

@@ -36,6 +36,7 @@ struct SwarmSearchContext {
   // per-thread variables
   size_t thread_id_{0};
   size_t team_id_{0};
+  size_t num_threads_per_team_{1};
   TagArray* visited_list_{nullptr};  // owning
 
   SwarmSearchContext(const SwarmSearch* searcher, SwarmSearchThreadPool* thread_pool, size_t thread_id, size_t team_id);
@@ -165,13 +166,15 @@ class SwarmSearch {
   Beam beam_search_visited_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
                             TagArrayShared& shared_list, std::atomic<uint>& tally, size_t query_id, size_t worker_id) const;
 
-  Beam beam_search_hierarchy_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
-                            TagArrayShared& shared_list, std::atomic<uint>& tally) const;
-  Beam beam_search_hierarchy_top_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
-                            TagArrayShared& shared_list) const;
+  Beam beam_search_hierarchy_(const data_t* query, Beam& beam, TagArrayShared& shared_list, std::atomic<uint>& tally) const;
+  Beam beam_search_hierarchy_top_(const data_t* query, const std::vector<index_t>& start_nodes, TagArrayShared& shared_list) const;
 
   Beam beam_search_hierarchy_multi_(const data_t* query, Beam& start_beam, TagArrayShared& shared_list, std::atomic<uint>& tally) const;
   Beam beam_search_hierarchy_multi_top_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list) const;
+
+  
+
+
 
   // getters
   inline size_t get_dataset_size() const { return dataset_size_; }

@@ -68,6 +68,10 @@ class Beam {
     return true;
   }
 
+  inline void insert(const Candidate& cand) {
+    insert(cand.id, cand.dist, cand.flag);
+  }
+
   inline void insert(Beam& beam) {
     for (size_t i = 0; i < beam.size(); i++) {
       const Candidate* cand = beam.at(i);
