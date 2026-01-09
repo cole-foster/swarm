@@ -13,6 +13,21 @@ add_executable(tune_swarm tune-swarm.cpp)
 target_link_libraries(tune_swarm PRIVATE swarm)
 target_compile_options(tune_swarm PRIVATE -march=native -O3)
 
+# oracle start nodes 
+add_executable(swarm_oracle main-starts-oracle.cpp)
+target_link_libraries(swarm_oracle PRIVATE swarm)
+target_compile_options(swarm_oracle PRIVATE -march=native -O3 -fopenmp)
+
+# general swarm starts 
+add_executable(swarm_main main-swarm.cpp)
+target_link_libraries(swarm_main PRIVATE swarm)
+target_compile_options(swarm_main PRIVATE -march=native -O3 -fopenmp)
+
+
+
+
+
+
 # recording metrics
 add_executable(swarm_metrics main-swarm-metrics.cpp)
 target_link_libraries(swarm_metrics PRIVATE swarm)
@@ -32,3 +47,8 @@ target_compile_options(swarm_hierarchy PRIVATE -march=native -O3 -fopenmp)
 add_executable(swarm_term main-termination.cpp)
 target_link_libraries(swarm_term PRIVATE swarm)
 target_compile_options(swarm_term PRIVATE -march=native -O3 -fopenmp)
+
+# testing pivots for start nodes
+add_executable(swarm_pivots main-pivots.cpp)
+target_link_libraries(swarm_pivots PRIVATE swarm)
+target_compile_options(swarm_pivots PRIVATE -march=native -O3 -fopenmp)

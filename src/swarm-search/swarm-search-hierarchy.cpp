@@ -30,6 +30,7 @@ void* thread_main_hierarchy(void* arg) {
   SwarmSearchContext& ctx = *reinterpret_cast<SwarmSearchContext*>(arg);
   const size_t thread_id = ctx.thread_id_;
   const size_t team_id = ctx.team_id_;
+  const size_t num_threads = ctx.num_threads_per_team_;
   TagArray& visited_list = *ctx.visited_list_;
 
   // init pool context
@@ -56,7 +57,7 @@ void* thread_main_hierarchy(void* arg) {
         1, std::memory_order_relaxed));  // increment the counter, pass value to other threads on team
     team_list.reset();                   // initializes shared list for next iter
     team_tally.store(0);
-    team_beam.resize(k_top);
+    team_beam.resize(k_top*num_threads);
   }
 
   // Batch search over the queries
@@ -83,14 +84,16 @@ void* thread_main_hierarchy(void* arg) {
     //======================================================================
     // search over bottom layer (full) graph
     top_candidates.clear();
-    for (size_t t = 0; t < 4; t++) { /* grab 4 start nodes each */
-      size_t node_id = (t*ctx.num_threads_per_team_) + thread_id;
+    for (size_t t = 0; t < k_top; t++) { 
+      size_t node_id = (t*num_threads) + thread_id;
       if (node_id >= team_beam.size()) break;
-      Candidate start_node = *team_beam.at(thread_id); // need top k to be num threads
+      Candidate start_node = *team_beam.at(node_id);
       start_node.flag = false;
       top_candidates.insert(start_node);
     }
     auto candidates = searcher.beam_search_hierarchy_((*pool.queries_)[q], top_candidates, team_list, team_tally);
+    // auto candidates = top_candidates;
+
 
     // merge the queues
     pthread_mutex_lock(mutex);  // lock

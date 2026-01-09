@@ -18,7 +18,7 @@ namespace swarm {
 void SwarmSearch::search_hierarchy_multi(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                                    std::vector<double>& latencies) {
   if (!thread_pool_) throw std::runtime_error("ERROR: SwarmSearch, threads not initialized");
-  if (!graph_top_) throw std::runtime_error("ERROR: SwarmSearch, no top layer graph given");
+  // if (!graph_top_) throw std::runtime_error("ERROR: SwarmSearch, no top layer graph given");
   thread_pool_->search(queries, thread_main_hierarchy_multi, results, latencies);
   return;
 }
@@ -30,6 +30,7 @@ void* thread_main_hierarchy_multi(void* arg) {
   SwarmSearchContext& ctx = *reinterpret_cast<SwarmSearchContext*>(arg);
   const size_t thread_id = ctx.thread_id_;
   const size_t team_id = ctx.team_id_;
+  const size_t num_threads = ctx.num_threads_per_team_;
   TagArray& visited_list = *ctx.visited_list_;
 
   // init pool context
@@ -47,16 +48,18 @@ void* thread_main_hierarchy_multi(void* arg) {
   const SwarmSearch& searcher = *ctx.searcher_;
   const size_t k = searcher.get_k();
   const size_t k_top = searcher.get_k_top();
-  const std::vector<index_t> start_nodes = *searcher.get_start_nodes_top(thread_id);
+  const std::vector<index_t> start_nodes_top = *searcher.get_start_nodes_top(thread_id);
+  const std::vector<index_t> start_nodes = *searcher.get_start_nodes(thread_id);
   std::chrono::time_point<std::chrono::high_resolution_clock> tStart, tEnd;
 
   // initialize search
   if (thread_id == 0) {
     query_id.store(pool.query_counter_.fetch_add(
-        1, std::memory_order_relaxed));  // increment the counter, pass value to other threads on team
+      1, std::memory_order_relaxed));  // increment the counter, pass value to other threads on team
     team_list.reset();                   // initializes shared list for next iter
     team_tally.store(0);
-    team_beam.resize(k_top);
+    team_beam.clear();
+    team_beam.resize(k_top*num_threads);
   }
 
   // Batch search over the queries
@@ -67,11 +70,32 @@ void* thread_main_hierarchy_multi(void* arg) {
 
     //======================================================================
     // search top layer graph to get start nodes
-    auto top_candidates = searcher.beam_search_hierarchy_multi_top_((*pool.queries_)[q], start_nodes, visited_list);
+    auto top_candidates = searcher.beam_search_hierarchy_multi_top_((*pool.queries_)[q], start_nodes_top, visited_list);
+    // auto top_candidates = searcher.exhaustive_search_starts((*pool.queries_)[q], start_nodes);
+
+    // merging the start nodes into one
+    pthread_mutex_lock(mutex);  // lock
+    team_beam.insert(top_candidates);
+    pthread_mutex_unlock(mutex);  // unlock
+    pthread_barrier_wait(barrier);
+
+    // /* divide the start nodes among workers */
+    top_candidates.clear();
+    for (size_t t = 0; t < k_top; t++) { // 
+      size_t node_id = thread_id; // (t*num_threads) + thread_id;
+      if (node_id >= team_beam.size()) break;
+      Candidate start_node = *team_beam.at(node_id); // need top k to be num threads
+      start_node.flag = false;
+      top_candidates.insert(start_node);
+    }
 
     //======================================================================
     // search over bottom layer (full) graph
     auto candidates = searcher.beam_search_hierarchy_multi_((*pool.queries_)[q], top_candidates, team_list, team_tally);
+    // auto candidates = top_candidates;
+    // if (q == 0) {
+    //   printf(" %u --> %u\n", thread_id, candidates.size());
+    // }
 
     // merge the queues
     pthread_mutex_lock(mutex);  // lock
@@ -81,6 +105,11 @@ void* thread_main_hierarchy_multi(void* arg) {
     // wait until queue is finished updating from all threads
     pthread_barrier_wait(barrier);
     tEnd = std::chrono::high_resolution_clock::now();
+
+    // if (q == 0 && thread_id == 0) {
+    //   printf(" final --> %u\n", team_queue.size());
+    // }
+
 
     // team leader saves result and increments thread
     if (thread_id == 0) {
@@ -102,6 +131,8 @@ void* thread_main_hierarchy_multi(void* arg) {
 
   return nullptr;
 }  // fn thread_main_hierarchy
+
+
 
 
 

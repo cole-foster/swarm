@@ -31,7 +31,7 @@ namespace swarm {
     const float MAX_FLOAT = std::numeric_limits<float>::max();
 
 
-    constexpr const uint MAX_CORES = 1024;
+    constexpr const uint MAX_CORES = 128;
 
     constexpr size_t DEFAULT_START_NODE_SEED = 3;
 

@@ -48,6 +48,7 @@ inline GraphName to_GraphName(const std::string& str) {
   if (str == "HNSW") {
     return GraphName::HNSW;
   } else if (str == "VAMANA") {
+    printf("VAMANA detected..\n");
     return GraphName::VAMANA;
   } else if (str == "DEG") {
     return GraphName::DEG;

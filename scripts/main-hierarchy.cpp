@@ -20,6 +20,8 @@ size_t optimize_V(EvalRecall eval_recall, double target_recall, size_t V, size_t
 struct Engine {
   datasets::Dataset<float>* dataset;
   SwarmSearch* searcher;
+  bool flag_top = false;
+  bool flag_disjoint = false;
 
   /* params */
   size_t num_threads_per_team = 1;
@@ -29,7 +31,6 @@ struct Engine {
   size_t max_tally = 0;
   size_t top_beam_width = 1;
   size_t top_max_degree = 32;
-
 
   /* search */
   size_t k = 1;
@@ -90,8 +91,8 @@ int main(int argc, char** argv) {
   // app.add_option("-s", search_type, "i: independent, e: explored, b: beam, v:visited");
   size_t max_tally = 0;
   // app.add_option("--mt", max_tally, "max_tally");
-  size_t beam_width = 32;
-  // app.add_option("-b", beam_width, "starting beam_width");
+  size_t beam_width = 4;
+  app.add_option("-b", beam_width, "starting beam_width");
 
   /* top graph options */
   std::string top_graph_name = "NONE";
@@ -102,7 +103,7 @@ int main(int argc, char** argv) {
   app.add_option("--top_pivs", top_graph_pivots, "path to pivot ordering");
   size_t subset_size = 1024;
   app.add_option("--ss", subset_size, "subset_size for top graph");
-  std::vector<size_t> vec_top_max_degree = {32};
+  std::vector<size_t> vec_top_max_degree = {48};
   app.add_option("--top_deg", vec_top_max_degree, "max degree of top graph");
   std::vector<size_t> vec_top_beam_width = {1};
   app.add_option("--top_beam", vec_top_beam_width, "top_beam_width");
@@ -112,14 +113,23 @@ int main(int argc, char** argv) {
   app.add_option("--num_starts", num_starts, "num random start nodes for each search");
   CLI11_PARSE(app, argc, argv);
 
-  printf("Beginning... ...\n");
+  printf("Given the Parameters:\n");
+  printf(" * top_graph_name=%s\n", top_graph_name.c_str());
+  printf(" * top_graph_path=%s\n", top_graph_path.c_str());
+  printf(" * top_graph_pivots=%s\n", top_graph_pivots.c_str());
+  fflush(stdout);
 
   /* load the dataset, queries, GT, etc from file */
+  printf("Loading dataseth...\n");
+  fflush(stdout);
   datasets::Dataset<float> DS;
   DS.load_dataset(datasets::to_DatasetName(dataset_name), dataset_path);
   DS.print_info();
   DS.load_queries(datasets::to_DatasetName(dataset_name), queries_path);
   DS.load_groundtruth(datasets::to_DatasetName(dataset_name), gt_path);
+
+  printf("Loading bottom graph...\n");
+  fflush(stdout);
   graphs::Graph G;
   G.load(graph_path, graphs::to_GraphName(graph_name));
 
@@ -141,17 +151,30 @@ int main(int argc, char** argv) {
   SwarmSearch searcher(&dataset, &graph);
   Graph* top_graph = nullptr;
 
+  /* prep the Engine */
+  Engine engine;
+  engine.dataset = &DS;
+  engine.searcher = &searcher;
+  engine.num_queries = DS.get_num_queries();
+  // engine.search_type = search_type;
+  engine.max_tally = max_tally;
+  engine.k = k;
+
   /* add hierarchy if needed */
   if (graphs::file_exists(top_graph_path)) {
-    printf("Adding top layer graph \n");
+    printf("Loading top layer graph \n");
+    fflush(stdout);
+    engine.flag_top = true;
     graphs::Graph top_G;
-    top_G.load(top_graph_path, graphs::to_GraphName(top_graph_path));
+    top_G.load(top_graph_path, graphs::to_GraphName(top_graph_name));
     top_graph = new Graph(top_G.get_graph(), top_G.get_dataset_size(), top_G.get_max_degree());
     top_graph->print_info();
     top_graph->fix();
     searcher.set_top_layer_graph(top_graph);
+
     if (graphs::file_exists(top_graph_pivots)) { /* multi-hierarchy start nodes */
       printf("* selecting from separate components\n");
+      engine.flag_disjoint = true;
       std::vector<uint> pivot_ordering;
       graphs::load_array(top_graph_pivots, pivot_ordering);
 
@@ -162,6 +185,7 @@ int main(int argc, char** argv) {
       /* build the subsets */
       size_t subset_id = 0;
       for (uint i = 0; i < swarm::MAX_CORES; i++) {
+        if (subset_id >= num_subsets) subset_id = 0;
 
         /* defing the subset */
         std::vector<uint> subset;
@@ -179,11 +203,12 @@ int main(int argc, char** argv) {
         std::vector<uint> start_nodes;
         for (uint j = 0; j < num_starts; j++) {
           if (j >= indices.size()) break;
-          start_nodes.push_back(indices[j]);
+          start_nodes.push_back(subset[indices[j]]);
         }
 
         /* set it */
         searcher.set_start_nodes_top(i, start_nodes);
+        subset_id++;
       }
     } else {
       printf("Selecting for random, top graph\n");
@@ -195,28 +220,33 @@ int main(int argc, char** argv) {
     }
   } else {
     printf("Selecting for random, no top graph\n");
-    StartNodes start_selector(&graph);
-    for (uint i = 0; i < swarm::MAX_CORES; i++) {
-      auto starts = start_selector.select_random(num_starts, i);
-      searcher.set_start_nodes(i, starts);
+
+    // shuffle the indices
+    std::vector<index_t> indices(DS.get_dataset_size());
+    std::iota(indices.begin(), indices.end(), 0);
+    std::mt19937 rand_engine(5);
+    std::shuffle(indices.begin(), indices.end(), rand_engine);
+
+    // select the start nodes
+    for (size_t i = 0; i < swarm::MAX_CORES; i++) {
+      std::vector<index_t> start_nodes;
+
+      for (size_t j = 0; j < num_starts; j++) {
+        size_t index_id = i*num_starts + j;
+        if (index_id >= indices.size()) break;
+        start_nodes.push_back(indices[index_id]);
+      }
+      searcher.set_start_nodes(i, start_nodes);
     }
   }
-
-  /* prep the Engine */
-  Engine engine;
-  engine.dataset = &DS;
-  engine.searcher = &searcher;
-  engine.num_queries = DS.get_num_queries();
-  // engine.search_type = search_type;
-  engine.max_tally = max_tally;
-  engine.k = k;
 
   // MARK: EVAL
   /* setup the evaluation lambda function */
   auto eval_recall = [&engine](size_t beam_width) {
     std::vector<const float*> queries = engine.dataset->get_queries();
+
+    engine.searcher->set_params_top(engine.k, engine.top_beam_width, engine.top_max_degree);
     engine.searcher->set_params(engine.k, beam_width, engine.max_steps, engine.max_tally);
-    engine.searcher->set_params_top(4*engine.num_threads_per_team, engine.top_beam_width, engine.top_max_degree);
     engine.searcher->metrics_distance_computations_.store(0);
     engine.searcher->metrics_hops_.store(0);
     engine.searcher->metrics_distance_computations_top_.store(0);
@@ -224,11 +254,14 @@ int main(int argc, char** argv) {
 
     /* perform the search */
     auto tStart = std::chrono::high_resolution_clock::now();
-    if (engine.searcher->has_top_layer_graph()) {
-      engine.searcher->search_hierarchy(queries, engine.vec_results, engine.vec_latencies);
-      // engine.searcher->search_hierarchy_multi(queries, engine.vec_results, engine.vec_latencies);
+    if (engine.flag_top) {
+      if (engine.flag_disjoint) {
+        engine.searcher->search_hierarchy_multi(queries, engine.vec_results, engine.vec_latencies);
+      } else {
+        engine.searcher->search_hierarchy(queries, engine.vec_results, engine.vec_latencies);
+      }
     } else {
-    engine.searcher->search_visited(queries, engine.vec_results, engine.vec_latencies);
+      engine.searcher->search_visited(queries, engine.vec_results, engine.vec_latencies);
     }
     auto tEnd = std::chrono::high_resolution_clock::now();
 
@@ -243,6 +276,8 @@ int main(int argc, char** argv) {
     engine.ave_hops = double(engine.searcher->metrics_hops_.load()) / double(engine.num_queries);
     engine.ave_distances_top = double(engine.searcher->metrics_distance_computations_top_.load()) / double(engine.num_queries);
     engine.ave_hops_top = double(engine.searcher->metrics_hops_top_.load()) / double(engine.num_queries);
+    // printf(" * %u --> %.4f\n", beam_width, engine.ave_recall);
+    fflush(stdout);
     return engine.ave_recall; // returning the recall
   };
 
@@ -258,7 +293,7 @@ int main(int argc, char** argv) {
 
     for (size_t top_beam_width : vec_top_beam_width) {
       engine.top_beam_width = top_beam_width;
-    
+
       /* optimize for each pair */
       size_t num_ops = std::min(vec_num_threads_per_team.size(), vec_num_teams.size());
       for (size_t i = 0; i < num_ops; i++) {
@@ -267,10 +302,9 @@ int main(int argc, char** argv) {
         searcher.spawn_threads(engine.num_threads_per_team, engine.num_teams); 
 
         /* perform optimization to hit the desired recall threshold */
-        beam_width = optimize_V(eval_recall, target_recall, beam_width, 1, 4096);
+        beam_width = optimize_V(eval_recall, target_recall, beam_width, 1, 2048);
 
         /* eval and output stats */
-        searcher.setup_per_query_dist(engine.num_queries, engine.num_threads_per_team);
         eval_recall(beam_width);
 
         /* print the stats */

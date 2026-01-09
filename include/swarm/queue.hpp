@@ -113,6 +113,8 @@ class Beam {
     return it;
   }
 
+  inline std::vector<Candidate> get_beam_vector() const { return queue_; }
+
   inline size_t size() const { return queue_.size(); }
 
   inline bool empty() const { return (queue_.size() == 0); }

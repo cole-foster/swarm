@@ -146,6 +146,8 @@ class SwarmSearch {
                       std::vector<double>& latencies);
   
   // hierarchical search
+  void search_oracle(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
+                      std::vector<double>& latencies);
   void search_hierarchy(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                       std::vector<double>& latencies);
   void search_hierarchy_multi(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
@@ -166,13 +168,15 @@ class SwarmSearch {
   Beam beam_search_visited_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
                             TagArrayShared& shared_list, std::atomic<uint>& tally, size_t query_id, size_t worker_id) const;
 
+  Beam swarm_search_starts_exhaustive_(const data_t* query, const std::vector<index_t>& start_nodes) const;
+  Beam swarm_search_oracle_(const data_t* query, Beam& beam, TagArrayShared& shared_list, std::atomic<uint>& tally) const;
+
   Beam beam_search_hierarchy_(const data_t* query, Beam& beam, TagArrayShared& shared_list, std::atomic<uint>& tally) const;
   Beam beam_search_hierarchy_top_(const data_t* query, const std::vector<index_t>& start_nodes, TagArrayShared& shared_list) const;
 
   Beam beam_search_hierarchy_multi_(const data_t* query, Beam& start_beam, TagArrayShared& shared_list, std::atomic<uint>& tally) const;
   Beam beam_search_hierarchy_multi_top_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list) const;
 
-  
 
 
 
@@ -277,7 +281,7 @@ class SwarmSearch {
   size_t max_beam_width_{100};
   size_t max_steps_{1000};
   size_t max_tally_{1};  // tied to the number of threads
-  size_t max_neighbors_{1};
+  size_t max_neighbors_{0};
 
   size_t beam_width_top_{1};
   size_t k_top_{1};
@@ -297,6 +301,7 @@ void* thread_main_independent(void* arg);
 void* thread_main_explored(void* arg);
 void* thread_main_beam(void* arg);
 void* thread_main_visited(void* arg);
+void* thread_main_oracle(void* arg);
 void* thread_main_hierarchy(void* arg);
 void* thread_main_hierarchy_multi(void* arg);
 
