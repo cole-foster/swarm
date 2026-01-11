@@ -23,7 +23,10 @@ add_executable(swarm_main main-swarm.cpp)
 target_link_libraries(swarm_main PRIVATE swarm)
 target_compile_options(swarm_main PRIVATE -march=native -O3 -fopenmp)
 
-
+# swarm starts 
+add_executable(swarm_starts_swarm main-swarm-starts.cpp)
+target_link_libraries(swarm_starts_swarm PRIVATE swarm)
+target_compile_options(swarm_starts_swarm PRIVATE -march=native -O3 -fopenmp)
 
 
 

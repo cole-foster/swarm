@@ -143,6 +143,8 @@ class SwarmSearch {
   void search_beam(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                    std::vector<double>& latencies);
   void search_visited(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
+                      std::vector<double>& latencies);     
+  void search_swarm(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                       std::vector<double>& latencies);
   
   // hierarchical search
@@ -168,9 +170,15 @@ class SwarmSearch {
   Beam beam_search_visited_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
                             TagArrayShared& shared_list, std::atomic<uint>& tally, size_t query_id, size_t worker_id) const;
 
+  Beam swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes, TagArrayShared& shared_list) const;
+  Beam swarm_search_starts_(const data_t* query, const std::vector<index_t>& start_nodes, TagArrayShared& shared_list) const;
+  Beam swarm_search_(const data_t* query, Beam& beam, TagArrayShared& shared_list, std::atomic<uint>& tally) const;
+
+  /* oracle starts: given closest start node within a subset of the dataset */
   Beam swarm_search_starts_exhaustive_(const data_t* query, const std::vector<index_t>& start_nodes) const;
   Beam swarm_search_oracle_(const data_t* query, Beam& beam, TagArrayShared& shared_list, std::atomic<uint>& tally) const;
 
+  /* graph subset search: start nodes by searching over an initial graph over the dataset */
   Beam beam_search_hierarchy_(const data_t* query, Beam& beam, TagArrayShared& shared_list, std::atomic<uint>& tally) const;
   Beam beam_search_hierarchy_top_(const data_t* query, const std::vector<index_t>& start_nodes, TagArrayShared& shared_list) const;
 
@@ -178,7 +186,15 @@ class SwarmSearch {
   Beam beam_search_hierarchy_multi_top_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list) const;
 
 
-
+  bool search_bottom_ = true;
+  bool search_top_ = true;
+  bool search_top_join_ = true;
+  int search_top_type = 0; // 0: closest, 1: furthest, 2: random
+  
+  size_t beam_width_top_{1};
+  size_t k_top_{1};
+  size_t max_steps_top_{1000};
+  size_t max_neighbors_top_{32};
 
   // getters
   inline size_t get_dataset_size() const { return dataset_size_; }
@@ -283,11 +299,6 @@ class SwarmSearch {
   size_t max_tally_{1};  // tied to the number of threads
   size_t max_neighbors_{0};
 
-  size_t beam_width_top_{1};
-  size_t k_top_{1};
-  size_t max_steps_top_{1000};
-  size_t max_neighbors_top_{1};
-
   // threads
   size_t num_threads_per_team_{0};
   size_t num_teams_{0};
@@ -304,5 +315,6 @@ void* thread_main_visited(void* arg);
 void* thread_main_oracle(void* arg);
 void* thread_main_hierarchy(void* arg);
 void* thread_main_hierarchy_multi(void* arg);
+void* thread_main_swarm(void* arg);
 
 };  // namespace swarm
