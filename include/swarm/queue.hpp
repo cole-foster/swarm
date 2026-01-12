@@ -113,7 +113,14 @@ class Beam {
     return it;
   }
 
-  inline std::vector<Candidate> get_beam_vector() const { return queue_; }
+  inline std::vector<Candidate> get_beam_vec() const { return queue_; }
+  inline std::vector<pair_t> get_pair_vec() const { 
+    std::vector<pair_t> vec_pairs;
+    for (auto q : queue_) {
+      vec_pairs.emplace_back(q.dist, q.id);
+    }
+    return vec_pairs; 
+  }
 
   inline size_t size() const { return queue_.size(); }
 

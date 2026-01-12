@@ -19,14 +19,15 @@ size_t optimize_V(EvalRecall eval_recall, double target_recall, size_t V, size_t
 struct Engine {
   datasets::Dataset<float>* dataset;
   SwarmSearch* searcher;
-  bool flag_top = false;
-  bool flag_disjoint = false;
-
-  /* params */
+  SwarmSearchParams* SP;
   size_t num_threads_per_team = 1;
   size_t num_teams = 1;
-  size_t max_steps = 10000;
-  size_t max_tally = 0;
+
+  Engine(datasets::Dataset<float>* ds, SwarmSearch* alg) {
+    dataset = ds;
+    searcher = alg;
+    SP = &searcher->SP_;
+  }
 
   /* search */
   size_t k = 1;
@@ -48,12 +49,17 @@ struct Engine {
     vec_results.resize(num_queries);
     vec_latencies.clear();
     vec_latencies.resize(num_queries);
+    ave_distances = 0;
+    ave_hops = 0;
+    ave_distances_top = 0;
+    ave_hops_top = 0;
     ave_latency = 0;
     throughput = 0;
     ave_recall = 0;
   }
 };
 
+// MARK: ARGS
 int main(int argc, char** argv) {
   printf("START!... ...\n");
   CLI::App app{"Swarm search, oracle starts"};
@@ -67,6 +73,8 @@ int main(int argc, char** argv) {
   app.add_option("-Q,--queries_path", queries_path, "path to the queries");
   std::string gt_path = "/users/cfoste18/scratch/datasets/MSSPACEV1B/msspacev-gt-1M";
   app.add_option("--gt_path", gt_path, "path to the gt");
+  size_t num_queries = 0;
+  app.add_option("-T", num_queries, "num_queries, 0 gives all");
 
   /* search options */
   size_t k = 10;
@@ -83,21 +91,18 @@ int main(int argc, char** argv) {
   app.add_option("-m,--num_threads", num_threads_per_team, "num_threads_per_team");
   size_t num_teams = 1;
   app.add_option("-t,--num_teams", num_teams, "num_teams");
-  size_t max_tally = 0;
-  app.add_option("--mt", max_tally, "max_tally");
   std::vector<size_t> vec_beam_width = {4};
   app.add_option("-b", vec_beam_width, "starting beam_width. Not mean to be used with tuning, -a flag");
-
-  /* top graph options */
-  size_t num_starts = 1;
-  app.add_option("-S", num_starts, "num starts");
+  size_t subset_size = 1;
+  app.add_option("-S", subset_size, "num starts");
   CLI11_PARSE(app, argc, argv);
 
-  printf("Given the Parameters:\n");
+  printf("Given the Command Line Arguments:\n");
   printf(" * dataset_name=%s\n", dataset_name.c_str());
   printf(" * dataset_path=%s\n", dataset_path.c_str());
   printf(" * queries_path=%s\n", queries_path.c_str());
   printf(" * gt_path=%s\n", gt_path.c_str());
+  printf(" * gt_path=%lu\n", num_queries);
 
   printf(" * k=%lu\n", k);
   printf(" * graph_name=%s\n", graph_name.c_str());
@@ -106,24 +111,23 @@ int main(int argc, char** argv) {
 
   printf(" * num_threads_per_team=%lu\n", num_threads_per_team);
   printf(" * num_teams=%lu\n", num_teams);
+  printf(" * size of vec_beam_width=%lu\n", vec_beam_width.size());
+  printf(" * subset_size=%lu\n", subset_size);
   fflush(stdout);
 
-  /* load the dataset, queries, GT, etc from file */
+  // MARK: LOAD
   printf("Loading dataset...\n");
-  fflush(stdout);
   datasets::Dataset<float> DS;
   DS.load_dataset(datasets::to_DatasetName(dataset_name), dataset_path);
   DS.print_info();
   DS.load_queries(datasets::to_DatasetName(dataset_name), queries_path);
   DS.load_groundtruth(datasets::to_DatasetName(dataset_name), gt_path);
 
-  printf("Loading bottom graph...\n");
-  fflush(stdout);
+  printf("Loading graph...\n");
   graphs::Graph G;
   G.load(graph_path, graphs::to_GraphName(graph_name));
 
   // MARK: SWARM
-  /* convert to swarm objects */
   swarm::DistanceType dt = swarm::DistanceType::L2;
   if (DS.get_distance_type() == datasets::DistanceType::IP) {
     dt = swarm::DistanceType::IP;
@@ -138,30 +142,43 @@ int main(int argc, char** argv) {
   printf("Setup searcher...\n");
   SwarmSearch searcher(&dataset, &graph);
 
-  /* prep the Engine */
-  Engine engine;
-  engine.dataset = &DS;
-  engine.searcher = &searcher;
+  /* prep the ewngine */
+  Engine engine(&DS, &searcher);
   engine.num_queries = DS.get_num_queries();
-  engine.max_tally = max_tally;
+  if (num_queries >= 0 && num_queries < engine.num_queries) {
+    engine.num_queries = num_queries;
+  }
   engine.k = k;
   engine.num_threads_per_team = num_threads_per_team;
   engine.num_teams = num_teams;
 
+  /* prep the search-time parameters */
+  engine.SP->k = k;
+  engine.SP->beam_width = 4;     // varied by vec or optimization
+  engine.SP->k_top = k;
+  engine.SP->type_starts = 0;    // TODO
+  engine.SP->type_search = 0;    // TODO
+  engine.SP->type_edges = 0;     // TODO
+
   // MARK: STARTS
   /* setup the start nodes */
   {
-    /* shuffle the elements into a random order */
+    if (subset_size < num_threads_per_team)
+      subset_size = num_threads_per_team;
+    if (subset_size > DS.get_dataset_size())
+      subset_size = DS.get_dataset_size();
+
+    /* shuffle indices in a random order */
     std::vector<index_t> indices(DS.get_dataset_size());
     std::iota(indices.begin(), indices.end(), 0);
     std::mt19937 rand_engine(5); // random shuffle of the dataset
     std::shuffle(indices.begin(), indices.end(), rand_engine);
-    size_t num_groups = num_threads_per_team;
-    if (num_groups * num_starts < indices.size()) {
-      indices.resize(num_groups * num_starts);
+    if (subset_size < indices.size()) {
+      indices.resize(subset_size);
     }
 
     /* assign the subset elements to different workers, cycling through them */
+    size_t num_groups = num_threads_per_team;
     std::vector<std::vector<index_t>> vec_start_nodes(num_groups);
     size_t group_id = 0;
     for (index_t element : indices) {
@@ -181,7 +198,9 @@ int main(int argc, char** argv) {
   /* setup the evaluation lambda function */
   auto eval_recall = [&engine](size_t beam_width) {
     std::vector<const float*> queries = engine.dataset->get_queries();
-    engine.searcher->set_params(engine.k, beam_width, engine.max_steps, engine.max_tally);
+    engine.SP->beam_width = beam_width;
+
+    /* prep the stats */
     engine.searcher->metrics_distance_computations_.store(0);
     engine.searcher->metrics_hops_.store(0);
     engine.searcher->metrics_distance_computations_top_.store(0);
@@ -189,7 +208,7 @@ int main(int argc, char** argv) {
 
     /* perform the search */
     auto tStart = std::chrono::high_resolution_clock::now();
-    engine.searcher->search_visited(queries, engine.vec_results, engine.vec_latencies);
+    engine.searcher->search(queries, engine.vec_results, engine.vec_latencies);
     auto tEnd = std::chrono::high_resolution_clock::now();
 
     /* record metrics */
@@ -199,18 +218,18 @@ int main(int argc, char** argv) {
     for (double val : engine.vec_latencies) engine.ave_latency += val;
     engine.ave_latency /= (double) engine.num_queries;
     engine.ave_recall = engine.dataset->compute_recall(engine.vec_results, engine.k);
-    engine.ave_distances = double(engine.searcher->metrics_distance_computations_.load()) / double(engine.num_queries);
     engine.ave_hops = double(engine.searcher->metrics_hops_.load()) / double(engine.num_queries);
-    fflush(stdout);
-    return engine.ave_recall; // returning the recall
+    engine.ave_distances = double(engine.searcher->metrics_distance_computations_.load()) / double(engine.num_queries);
+    engine.ave_hops_top = double(engine.searcher->metrics_hops_top_.load()) / double(engine.num_queries);
+    engine.ave_distances_top = double(engine.searcher->metrics_distance_computations_top_.load()) / double(engine.num_queries);
+    return engine.ave_recall; // returning recall
   };
+
 
   // MARK: RUN
   printf("Graph: %s\n", graph_path.c_str());
-  printf("Dataset, N, D, T, k, threads_per_team, num_teams, num_starts, target_recall, beam_width, ave_hops, ave_distances, ave latency, throughput, recall\n");
+  printf("Dataset, N, D, T, k, threads_per_team, num_teams, subset_size, target_recall, beam_width, ave_hops, ave_distances, ave latency, throughput, recall\n");
   fflush(stdout);
-
-  /* iterating through the options */
   for (size_t beam_width : vec_beam_width) {
     engine.num_threads_per_team = num_threads_per_team;
     engine.num_teams = num_teams;
@@ -226,7 +245,7 @@ int main(int argc, char** argv) {
 
     /* print the stats */
     printf("%s, %lu, %lu, ", dataset_name.c_str(), dataset.get_dataset_size(), dataset.get_dimension());
-    printf("%lu, %lu, %lu, %lu, %lu, ", engine.num_queries, k, engine.num_threads_per_team, engine.num_teams, num_starts);
+    printf("%lu, %lu, %lu, %lu, %lu, ", engine.num_queries, k, engine.num_threads_per_team, engine.num_teams, subset_size);
     printf("%.3f, %lu, %.2f, %.2f, %.4f, %.2f, %.4f\n", target_recall, beam_width, engine.ave_hops, engine.ave_distances, engine.ave_latency, engine.throughput, engine.ave_recall);
     fflush(stdout);
     searcher.kill_threads();
@@ -234,13 +253,6 @@ int main(int argc, char** argv) {
 
   return 0;
 }
-
-
-
-
-
-
-
 
 // MARK: OPT
 /* binary search, written with GPT-5 */

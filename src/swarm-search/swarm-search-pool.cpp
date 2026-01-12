@@ -38,7 +38,7 @@ SwarmSearchThreadPool::SwarmSearchThreadPool(const SwarmSearch* searcher, size_t
   team_barrier_.resize(num_teams_);
   team_list_.resize(num_teams_);
   // team_query_id_ already an array
-  team_queue_.resize(num_teams_);
+  // team_queue_.resize(num_teams_);
   team_beam_.resize(num_teams_);
   // team_tally_ already an array
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
@@ -46,7 +46,7 @@ SwarmSearchThreadPool::SwarmSearchThreadPool(const SwarmSearch* searcher, size_t
     pthread_barrier_init(&team_barrier_[team_id], NULL, num_threads_per_team);
     team_list_[team_id] = new TagArrayShared(dataset_size);
     team_query_id_[team_id].store(team_id);  // INITIALIZE QUERY ID BY TEAM ID
-    team_queue_[team_id].clear();
+    // team_queue_[team_id].clear();
     team_beam_[team_id].clear();
     team_tally_[team_id].store(0);
   }
@@ -108,7 +108,7 @@ void SwarmSearchThreadPool::search(const std::vector<const data_t*>& queries, wo
 
   // reset teams
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
-    team_queue_[team_id].clear();
+    // team_queue_[team_id].clear();
     team_beam_[team_id].clear();
   }
 
