@@ -66,14 +66,12 @@ void* thread_main(void* arg) {
   pthread_mutex_t* mutex = &pool.team_mutex_[team_id];
   pthread_barrier_t* barrier = &pool.team_barrier_[team_id];
   TagArrayShared& team_list = *pool.team_list_[team_id];
-  // UniquePriorityQueue& team_queue = pool.team_queue_[team_id];
   Beam& team_beam = pool.team_beam_[team_id];
 
   /* initialize the search */
   if (thread_id == 0) {
     query_id.store(pool.query_counter_.fetch_add(1, std::memory_order_relaxed));  // increment, pass to other threads
     team_list.reset();                   // initializes shared list for next iter
-    // team_queue.clear();                  // clear the queue/set for the next query
     team_beam.clear();
     team_beam.resize(SP.k*num_threads);
 #ifdef _RECORD_REDUNDANCY
@@ -92,21 +90,20 @@ void* thread_main(void* arg) {
 
     /* add option for redistribution */
     // 0: no redistribution, 1: redistribute all nodes evenly, 2: redistribute closest nodes
-    if (SP.type_starts == 0) {
-      /* continue */
-    } else {
+    if (SP.type_starts > 0) {
 
       /* merge the result of all initial searches */
       pthread_mutex_lock(mutex);  // lock
       team_beam.insert(candidates);
       pthread_mutex_unlock(mutex);  // unlock
-
-      // setup for bottom layer search
-      if (thread_id == 0) {
-        team_list.reset();
-      }
       candidates.clear();
       pthread_barrier_wait(barrier);
+
+      /* reset the shared beam list, can delete (b/c not used in this search func) */
+      // if (thread_id == 0) {
+      //   team_list.reset();
+      // }
+      // pthread_barrier_wait(barrier);
 
       /* full redistribution of nodes */
       if (SP.type_starts == 1) { 
@@ -150,7 +147,6 @@ void* thread_main(void* arg) {
     // merge the queues
     pthread_mutex_lock(mutex);  // lock
     team_beam.insert(candidates);
-    // utils::merge_queues(team_queue, candidates, SP.k);
     pthread_mutex_unlock(mutex);  // unlock
 
     // wait until queue is finished updating from all threads
@@ -159,12 +155,10 @@ void* thread_main(void* arg) {
 
     // team leader saves result and increments thread
     if (thread_id == 0) {
-      // utils::queue_to_vec(team_queue, (*pool.results_)[q]);
       (*pool.results_)[q] = team_beam.get_pair_vec();
       (*pool.latencies_)[q] = std::chrono::duration<double, std::milli>(tEnd - tStart).count();
       query_id.store(pool.query_counter_.fetch_add(1, std::memory_order_relaxed));  // increment, pass to other threads
       team_list.reset();                   // initializes shared list for next iter
-      // team_queue.clear();                  // clear the queue/set for the next query
       team_beam.clear();
 #ifdef _RECORD_REDUNDANCY
       /* update count for unique explored/visited nodes, then reset */

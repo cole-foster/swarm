@@ -103,7 +103,6 @@ struct SwarmSearchThreadPool {
   std::vector<pthread_barrier_t> team_barrier_{};
   std::vector<TagArrayShared*> team_list_{};
   std::atomic<uint> team_query_id_[MAX_CORES];
-  // std::vector<UniquePriorityQueue> team_queue_{};
   std::vector<Beam> team_beam_{};
   std::atomic<uint> team_tally_[MAX_CORES];
 
