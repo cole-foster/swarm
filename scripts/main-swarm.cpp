@@ -97,6 +97,18 @@ int main(int argc, char** argv) {
   app.add_option("-b", vec_beam_width, "starting beam_width. Not mean to be used with tuning, -a flag");
   size_t subset_size = 1;
   app.add_option("-S", subset_size, "num starts");
+
+  /* search options */
+  // int type_starts = -1;    // -1: default, 0: no redistribution, 1: redistribute all nodes evenly, 2: redistribute closest nodes
+  // app.add_option("--ts", type_starts, "type_starts (redistribution policy)");
+  int type_list = -1;    // -1: default, 0: visited list, 1: beam list, 2: explored list, 3: independent
+  app.add_option("--tl", type_list, "type_list (list type)");
+  // int type_edges = -1;     // -1: default, 0: closest, 1: furthest, 2: random
+  // app.add_option("--te", type_edges, "type_search (list type)");
+  // bool search_bottom_ = true;     // if false, skip the search over graph (to test quality of start nodes )
+  // bool search_top_ = true;        // if false, skip the initial top search (to test search quality without it)
+
+
   CLI11_PARSE(app, argc, argv);
 
   printf("Given the Command Line Arguments:\n");
@@ -104,7 +116,7 @@ int main(int argc, char** argv) {
   printf(" * dataset_path=%s\n", dataset_path.c_str());
   printf(" * queries_path=%s\n", queries_path.c_str());
   printf(" * gt_path=%s\n", gt_path.c_str());
-  printf(" * gt_path=%lu\n", num_queries);
+  printf(" * T=%lu\n", num_queries);
 
   printf(" * k=%lu\n", k);
   printf(" * graph_name=%s\n", graph_name.c_str());
@@ -115,6 +127,8 @@ int main(int argc, char** argv) {
   printf(" * num_teams=%lu\n", num_teams);
   printf(" * size of vec_beam_width=%lu\n", vec_beam_width.size());
   printf(" * subset_size=%lu\n", subset_size);
+
+  printf(" * type_list=%d\n", type_list);
   fflush(stdout);
 
   // MARK: LOAD
@@ -159,7 +173,9 @@ int main(int argc, char** argv) {
   engine.SP->beam_width = 4;     // init, varied by vec or optimization
   engine.SP->k_top = k;          // 
   engine.SP->type_starts = 0;    // TODO
-  engine.SP->type_search = 0;    // TODO
+  if (type_list >= 0) {
+    engine.SP->type_list = type_list;
+  }
   engine.SP->type_edges = 0;     // TODO
 
   // MARK: STARTS
@@ -228,6 +244,7 @@ int main(int argc, char** argv) {
 
 
   // MARK: RUN
+  printf("List Type: %d\n", engine.SP->type_list);
   printf("Graph: %s\n", graph_path.c_str());
   printf("Dataset, N, D, T, k, threads_per_team, num_teams, subset_size, target_recall, beam_width, ave_hops, ave_distances, ave latency, throughput, recall\n");
   fflush(stdout);
