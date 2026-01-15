@@ -34,8 +34,6 @@ target_compile_options(swarm_main PRIVATE -march=native -O3 -fopenmp)
 # target_link_libraries(swarm_starts_swarm PRIVATE swarm)
 # target_compile_options(swarm_starts_swarm PRIVATE -march=native -O3 -fopenmp)
 
-
-
 # # recording metrics
 # add_executable(swarm_metrics main-swarm-metrics.cpp)
 # target_link_libraries(swarm_metrics PRIVATE swarm)

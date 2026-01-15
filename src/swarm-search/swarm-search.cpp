@@ -45,7 +45,7 @@ void SwarmSearch::search(const std::vector<const data_t*>& queries,
 
 // MARK: MAIN
 /* main function run continuously by the threads */
-void* thread_main_independent(void* arg) {
+void* thread_main(void* arg) {
 
   /* init search context */
   SwarmSearchContext& ctx = *reinterpret_cast<SwarmSearchContext*>(arg);
@@ -108,7 +108,7 @@ void* thread_main_independent(void* arg) {
     //   candidates = searcher.swarm_search_explored_((*pool.queries_)[q], candidates, visited_list, team_list);
     // } else if (SP.type_search == 3) {
     //   candidates = searcher.swarm_search_independent_((*pool.queries_)[q], candidates, visited_list, team_list);
-    // } else {
+    } else {
       throw std::runtime_error("Error: incorrect option for type_search given\n");
     }
 

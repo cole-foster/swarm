@@ -59,6 +59,8 @@ struct Engine {
   }
 };
 
+
+
 // MARK: ARGS
 int main(int argc, char** argv) {
   printf("START!... ...\n");
@@ -145,7 +147,7 @@ int main(int argc, char** argv) {
   /* prep the ewngine */
   Engine engine(&DS, &searcher);
   engine.num_queries = DS.get_num_queries();
-  if (num_queries >= 0 && num_queries < engine.num_queries) {
+  if (num_queries > 0 && num_queries < engine.num_queries) {
     engine.num_queries = num_queries;
   }
   engine.k = k;
@@ -154,28 +156,23 @@ int main(int argc, char** argv) {
 
   /* prep the search-time parameters */
   engine.SP->k = k;
-  engine.SP->beam_width = 4;     // varied by vec or optimization
-  engine.SP->k_top = k;
+  engine.SP->beam_width = 4;     // init, varied by vec or optimization
+  engine.SP->k_top = k;          // 
   engine.SP->type_starts = 0;    // TODO
   engine.SP->type_search = 0;    // TODO
   engine.SP->type_edges = 0;     // TODO
 
   // MARK: STARTS
-  /* setup the start nodes */
   {
-    if (subset_size < num_threads_per_team)
-      subset_size = num_threads_per_team;
-    if (subset_size > DS.get_dataset_size())
-      subset_size = DS.get_dataset_size();
+    subset_size = std::max(subset_size, num_threads_per_team);
+    subset_size = std::min(subset_size, DS.get_dataset_size());
 
     /* shuffle indices in a random order */
     std::vector<index_t> indices(DS.get_dataset_size());
     std::iota(indices.begin(), indices.end(), 0);
     std::mt19937 rand_engine(5); // random shuffle of the dataset
     std::shuffle(indices.begin(), indices.end(), rand_engine);
-    if (subset_size < indices.size()) {
-      indices.resize(subset_size);
-    }
+    indices.resize(subset_size);
 
     /* assign the subset elements to different workers, cycling through them */
     size_t num_groups = num_threads_per_team;
@@ -197,8 +194,12 @@ int main(int argc, char** argv) {
   // MARK: EVAL
   /* setup the evaluation lambda function */
   auto eval_recall = [&engine](size_t beam_width) {
-    std::vector<const float*> queries = engine.dataset->get_queries();
+    engine.reset();
     engine.SP->beam_width = beam_width;
+
+    /* prep the queries */
+    std::vector<const float*> queries = engine.dataset->get_queries();
+    queries.resize(engine.num_queries);
 
     /* prep the stats */
     engine.searcher->metrics_distance_computations_.store(0);
