@@ -140,27 +140,21 @@ void SwarmSearchThreadPool::search(const std::vector<const data_t*>& queries, wo
 
 // spawn a set of threads, initializing for search
 void SwarmSearch::spawn_threads(size_t num_threads_per_team, size_t num_teams) {
-  if (num_threads_per_team_ == num_threads_per_team && num_teams_ == num_teams) return;  // already done
   kill_threads();
   num_threads_per_team_ = num_threads_per_team;
   num_teams_ = num_teams;
   num_threads_ = num_teams_ * num_threads_per_team_;
   thread_pool_ = new SwarmSearchThreadPool((this), num_threads_per_team_, num_teams_);
-
-#ifdef _RECORD_REDUNDANCY
-  if (num_teams_ > 1) throw std::runtime_error("Issue: measuring redundancy only valid with single team");
-  pthread_mutex_init(&redundancy_mutex_, NULL);
-#endif
   return;
 }
 
 // destroy the threads
 void SwarmSearch::kill_threads() {
-  if (thread_pool_) delete thread_pool_;
-  thread_pool_ = nullptr;
-  num_threads_ = 0;
   num_threads_per_team_ = 0;
   num_teams_ = 0;
+  num_threads_ = 0;
+  if (thread_pool_) delete thread_pool_;
+  thread_pool_ = nullptr;
 }
 
 };  // namespace swarm

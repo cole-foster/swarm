@@ -321,7 +321,6 @@ class SwarmSearch {
   void remove_no_query() { metrics_per_query = false; }
 
   // #ifdef _RECORD_REDUNDANCY
-  mutable pthread_mutex_t redundancy_mutex_;
   mutable std::unordered_set<index_t> metrics_list_explored_{};
   mutable std::unordered_set<index_t> metrics_list_visited_{};
   mutable std::atomic<size_t> metrics_explored_unique_{0};

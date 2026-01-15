@@ -28,13 +28,11 @@ add_library(swarm STATIC ${SOURCES})
 target_include_directories(swarm PUBLIC include)
 target_link_libraries(swarm PUBLIC OpenMP::OpenMP_CXX)
 
-
-
 # add the scripts
 add_subdirectory(scripts)
 
 # Optionally enable tests (requires doctest header in tests/)
-option(SWARM_ENABLE_TESTS "Build and run unit tests" OFF)
+option(SWARM_ENABLE_TESTS "Build and run unit tests" ON)
 if(SWARM_ENABLE_TESTS)
 	include(CTest)
 	enable_testing()

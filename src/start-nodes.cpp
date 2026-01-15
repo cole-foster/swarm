@@ -33,7 +33,7 @@ std::vector<index_t> StartNodes::select_random(size_t num_starts, size_t seed) {
   /* select unique start nodes */
   srand(seed);
   std::vector<index_t> nodes;
-  while (nodes.size() < num_starts) {
+  while (nodes.size() < num_starts && nodes.size() < dataset_size_) {
     size_t node_id = rand() % num_valid_nodes;
     index_t node = valid_nodes[node_id];
     if (std::find(nodes.begin(), nodes.end(), node) == nodes.end()) {
