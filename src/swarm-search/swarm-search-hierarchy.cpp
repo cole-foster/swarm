@@ -14,6 +14,178 @@
 
 namespace swarm {
 
+/* Collect num_nodes from beam, using RNG test then knn */
+Beam SwarmSearch::reduce_rng(Beam& beam, size_t num_nodes) const {
+  if (beam.size() <= num_nodes) return beam;
+
+#ifdef _RECORD_METRICS
+  size_t local_distances = 0;
+#endif
+
+  /* HSP Test */
+//   const std::vector<Candidate> all_nodes = beam.get_beam_vector();
+//   std::vector<Candidate> nodes = all_nodes;
+//   beam.clear();
+//   while (beam.size() < num_nodes) {
+
+//     /* add the next neighbor */
+//     Candidate cand1 = nodes[0];
+//     beam.insert(cand1);
+//     float distq1 = cand1.dist;
+
+//     /* loop to find invalidate neighbors */
+//     std::vector<Candidate> safe_nodes;
+//     for (Candidate cand2 : nodes) {
+//       if (cand2.id == cand1.id) continue;
+//       float distq2 = cand2.dist;
+      
+//       /* cand2 is further from Q than cand1 */
+//       /* cand2 is safe if it is closer to q than cand1 */
+//       float dist12 = compute_distance_(cand1.id, cand2.id);
+// #ifdef _RECORD_METRICS
+//         local_distances++;
+// #endif
+//       if (dist12 >= distq2) {
+//         safe_nodes.push_back(cand2);
+//       }
+//     }
+//     if (safe_nodes.size() <= 0) break;
+
+//     nodes = safe_nodes;
+//     safe_nodes.clear();
+//   }
+  
+//   /* RNG Test */
+//   nodes = beam.get_beam_vector();
+//   beam.clear();
+//   for (Candidate cand2 : nodes) {
+//     float distq2 = cand2.dist;
+//     bool flag_neighbor = true;
+
+//     // test for all other nodes as interfering
+//     for (Candidate cand3 : all_nodes) {
+//       if (cand2.id == cand3.id) continue;
+//       float distq3 = cand3.dist;
+
+//       /* test rng inequality */
+//       if (distq3 < distq2) {
+//         float dist23 = compute_distance_(cand2.id, cand3.id);
+// #ifdef _RECORD_METRICS
+//         local_distances++;
+// #endif
+//         if (dist23 < distq2) {
+//           flag_neighbor = false;
+//           break;
+//         }
+//       }
+//     }
+
+//     /* add as a neighbor */
+//     if (flag_neighbor) {
+//       beam.insert(cand2);
+//     }
+//   }
+
+  const std::vector<Candidate> all_nodes = beam.get_beam_vector();
+  beam.clear();
+  for (Candidate cand2 : all_nodes) {
+    float distq2 = cand2.dist;
+    bool flag_neighbor = true;
+
+    // test for all other nodes as interfering
+    for (Candidate cand3 : all_nodes) {
+      if (cand2.id == cand3.id) continue;
+      float distq3 = cand3.dist;
+
+      /* test rng inequality */
+      if (distq3 < distq2) {
+        float dist23 = compute_distance_(cand2.id, cand3.id);
+#ifdef _RECORD_METRICS
+        local_distances++;
+#endif
+        if (dist23 < distq2) {
+          flag_neighbor = false;
+          break;
+        }
+      }
+    }
+
+    /* add as a neighbor */
+    if (flag_neighbor) {
+      beam.insert(cand2);
+    }
+  }
+  ave_deg_ += (double) beam.size();
+
+  /* add the knn until the beam is the proper size */
+  for (Candidate cand2 : all_nodes) {
+    if (beam.size() >= num_nodes) break;
+    beam.insert(cand2); // won't add if already in
+  }
+
+#ifdef _RECORD_METRICS
+  metrics_distance_computations_.fetch_add(local_distances);
+  metrics_distance_computations_top_.fetch_add(local_distances);
+#endif
+  return beam;
+}
+
+
+/* Collect num_nodes from beam, using RNG test then knn */
+Beam SwarmSearch::reduce_hsp(Beam& beam, size_t num_nodes) const {
+  // if (beam.size() <= num_nodes) return beam;
+
+#ifdef _RECORD_METRICS
+  size_t local_distances = 0;
+#endif
+  
+  /* HSP Test */
+  const std::vector<Candidate> all_nodes = beam.get_beam_vector();
+  std::vector<Candidate> nodes = all_nodes;
+  beam.clear();
+  while (beam.size() < num_nodes) {
+
+    /* add the next neighbor */
+    Candidate cand1 = nodes[0];
+    beam.insert(cand1);
+    float distq1 = cand1.dist;
+
+    /* loop to find invalidate neighbors */
+    std::vector<Candidate> safe_nodes;
+    for (Candidate cand2 : nodes) {
+      if (cand2.id == cand1.id) continue;
+      float distq2 = cand2.dist;
+      
+      /* cand2 is safe if it is closer to q than cand1 */
+      float dist12 = compute_distance_(cand1.id, cand2.id);
+#ifdef _RECORD_METRICS
+        local_distances++;
+#endif
+      if (dist12 >= distq2) {
+        safe_nodes.push_back(cand2);
+      }
+      // safe_nodes.push_back(cand2);
+    }
+    if (safe_nodes.size() <= 0) break;
+    nodes = safe_nodes;
+  }
+  ave_deg_ += (double) beam.size();
+
+  /* add the knn until the beam is the proper size */
+  for (Candidate cand2 : all_nodes) {
+    if (beam.size() >= num_nodes) break;
+    beam.insert(cand2); // won't add if already in
+  }
+
+#ifdef _RECORD_METRICS
+  metrics_distance_computations_.fetch_add(local_distances);
+  metrics_distance_computations_top_.fetch_add(local_distances);
+#endif
+  
+  beam.resize(num_nodes);
+  return beam;
+}
+
 // function for parallel searches, using the thread pool
 void SwarmSearch::search_hierarchy(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                                    std::vector<double>& latencies) {
@@ -67,33 +239,81 @@ void* thread_main_hierarchy(void* arg) {
   while (q < pool.num_queries_) {
 
     //======================================================================
-    // search top layer graph to get start nodes
-    auto top_candidates = searcher.beam_search_hierarchy_top_((*pool.queries_)[q], start_nodes, team_list);
-
-    // merge the potential start nodes
-    pthread_mutex_lock(mutex);  // lock
-    team_beam.insert(top_candidates);
-    pthread_mutex_unlock(mutex);  // unlock
-
-    // setup for bottom layer search
-    if (thread_id == 0) {
-      team_list.reset();
-    }
-    pthread_barrier_wait(barrier);
+    //                SEARCH ON TOP
+    auto candidates = searcher.beam_search_hierarchy_top_((*pool.queries_)[q], start_nodes, team_list);
 
     //======================================================================
-    // search over bottom layer (full) graph
-    top_candidates.clear();
-    for (size_t t = 0; t < k_top; t++) { 
-      size_t node_id = (t*num_threads) + thread_id;
-      if (node_id >= team_beam.size()) break;
-      Candidate start_node = *team_beam.at(node_id);
-      start_node.flag = false;
-      top_candidates.insert(start_node);
-    }
-    auto candidates = searcher.beam_search_hierarchy_((*pool.queries_)[q], top_candidates, team_list, team_tally);
-    // auto candidates = top_candidates;
+    //                REDISTRIBUTION OF START NODES 
+    // 0: none, 1: all nodes by closeness, 2: single closest, 3: RNG, 4: HSP
+    if (searcher.type_starts <= 0 || searcher.type_starts >= 5) {
+      // nothing: no redistribution
+    } else {
 
+      /* merge the start nodes */
+      pthread_mutex_lock(mutex);
+      team_beam.insert(candidates);
+      pthread_mutex_unlock(mutex);
+      candidates.clear();
+      if (thread_id == 0) {
+        team_list.reset();
+      }
+      pthread_barrier_wait(barrier);
+      
+      /* redistribute the start nodes */
+      if (searcher.type_starts == 1) {
+        /* redistribute all start nodes by closeness */
+        for (size_t t = 0; t < k_top; t++) { 
+          size_t node_id = (t*num_threads) + thread_id;
+          if (node_id >= team_beam.size()) break;
+          Candidate start_node = *team_beam.at(node_id);
+          start_node.flag = false;
+          candidates.insert(start_node);
+        }
+      } else if (searcher.type_starts == 2) {
+        
+        /* redistribute just the single closest starts */
+        {
+          size_t node_id = thread_id;
+          if (node_id >= team_beam.size()) break;
+          Candidate start_node = *team_beam.at(node_id);
+          start_node.flag = false;
+          candidates.insert(start_node);
+        }
+      } else if (searcher.type_starts == 3) {
+
+        /* redistribute based on the rng */
+        if (thread_id == 0) {
+          team_beam = searcher.reduce_rng(team_beam, num_threads);
+        }
+        pthread_barrier_wait(barrier);
+        {
+          size_t node_id = thread_id;
+          if (node_id >= team_beam.size()) break;
+          Candidate start_node = *team_beam.at(node_id);
+          start_node.flag = false;
+          candidates.insert(start_node);
+        }
+      } else if (searcher.type_starts == 4) {
+
+        /* redistribute based on the hsp */
+        if (thread_id == 0) {
+          team_beam = searcher.reduce_hsp(team_beam, num_threads);
+        }
+        pthread_barrier_wait(barrier);
+        {
+          size_t node_id = thread_id;
+          if (node_id >= team_beam.size()) break;
+          Candidate start_node = *team_beam.at(node_id);
+          start_node.flag = false;
+          candidates.insert(start_node);
+        }
+      }
+    }
+    //======================================================================
+
+    if (searcher.search_bottom_) {
+      candidates = searcher.beam_search_hierarchy_((*pool.queries_)[q], candidates, team_list, team_tally);
+    }
 
     // merge the queues
     pthread_mutex_lock(mutex);  // lock

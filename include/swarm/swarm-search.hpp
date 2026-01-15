@@ -190,6 +190,11 @@ class SwarmSearch {
   bool search_top_ = true;
   bool search_top_join_ = true;
   int search_top_type = 0; // 0: closest, 1: furthest, 2: random
+  int type_starts = 0; // 0: none, 1: all nodes by closeness, 2: single closest, 3: RNG, 4: HSP
+  mutable double ave_deg_ = 0;
+
+  Beam reduce_rng(Beam& beam, size_t num_nodes) const;
+  Beam reduce_hsp(Beam& beam, size_t num_nodes) const;
   
   size_t beam_width_top_{1};
   size_t k_top_{1};

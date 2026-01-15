@@ -28,8 +28,10 @@ add_executable(swarm_starts_swarm main-swarm-starts.cpp)
 target_link_libraries(swarm_starts_swarm PRIVATE swarm)
 target_compile_options(swarm_starts_swarm PRIVATE -march=native -O3 -fopenmp)
 
-
-
+# diversity of start nodes 
+add_executable(swarm_div main-diversity.cpp)
+target_link_libraries(swarm_div PRIVATE swarm)
+target_compile_options(swarm_div PRIVATE -march=native -O3 -fopenmp)
 
 # recording metrics
 add_executable(swarm_metrics main-swarm-metrics.cpp)
