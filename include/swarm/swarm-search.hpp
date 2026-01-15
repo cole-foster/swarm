@@ -138,7 +138,7 @@ struct SwarmSearchParams {
   size_t max_tally_top {0}; 
 
   /* search variations */
-  int type_starts {0};    // 0: no redistribution, 1: redistribute all nodes evenly, 2: redistribute closest nodes
+  int type_starts {1};    // 0: no redistribution, 1: redistribute all nodes evenly, 2: redistribute closest nodes
   int type_list {0};    // 0: visited list, 1: beam list, 2: explored list, 3: independent
   int type_edges {0};     // 0: closest, 1: furthest, 2: random
 

@@ -94,9 +94,43 @@ void* thread_main(void* arg) {
     // 0: no redistribution, 1: redistribute all nodes evenly, 2: redistribute closest nodes
     if (SP.type_starts == 0) {
       /* continue */
-    // } else if (SP.type_starts == 1) {
     } else {
-      throw std::runtime_error("Error: incorrect option for type_search given\n");
+
+      /* merge the result of all initial searches */
+      pthread_mutex_lock(mutex);  // lock
+      team_beam.insert(candidates);
+      pthread_mutex_unlock(mutex);  // unlock
+
+      // setup for bottom layer search
+      if (thread_id == 0) {
+        team_list.reset();
+      }
+      candidates.clear();
+      pthread_barrier_wait(barrier);
+
+      /* full redistribution of nodes */
+      if (SP.type_starts == 1) { 
+        for (size_t t = 0; t < SP.k; t++) { 
+          size_t node_id = (t*num_threads) + thread_id;
+          if (node_id >= team_beam.size()) break;
+          Candidate start_node = *team_beam.at(node_id);
+          start_node.flag = false;
+          candidates.insert(start_node);
+        }
+      } 
+      /* redistribution of only the closest m nodes */
+      else if (SP.type_starts == 2) { 
+        { 
+          size_t node_id = thread_id;
+          if (node_id >= team_beam.size()) break;
+          Candidate start_node = *team_beam.at(node_id);
+          start_node.flag = false;
+          candidates.insert(start_node);
+        }
+      /* error */
+      } else {
+        throw std::runtime_error("Error: incorrect option for type_search given\n");
+      }
     }
 
     /* perform the search over the graph */
