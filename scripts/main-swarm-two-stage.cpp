@@ -140,7 +140,7 @@ int main(int argc, char** argv) {
 
   printf(" * num_threads_per_team=%lu\n", num_threads_per_team);
   printf(" * num_teams=%lu\n", num_teams);
-  printf(" * vec_beam_width={");
+  printf(" * vec_beam_width=");
   for (auto v : vec_beam_width) printf("%lu,",v);
   printf("\n");
   printf(" * subset_size=%lu\n", subset_size);
@@ -149,10 +149,10 @@ int main(int argc, char** argv) {
   printf(" * type_list=%d\n", type_list);
   printf(" * type_edges=%d\n", type_edges);
 
-  printf(" * vec_beam_width_top={");
+  printf(" * vec_beam_width_top=");
   for (auto v : vec_beam_width_top) printf("%lu,",v);
   printf("\n");
-  printf(" * vec_max_neighbors_top={");
+  printf(" * vec_max_neighbors_top=");
   for (auto v : vec_max_neighbors_top) printf("%lu,",v);
   printf("\n");
   fflush(stdout);
@@ -277,6 +277,7 @@ int main(int argc, char** argv) {
   printf("Graph: %s\n", graph_path.c_str());
   printf("Type Starts: %d\n", engine.SP->type_starts);
   printf("Type List: %d\n", engine.SP->type_list);
+  printf("Type Edges: %d\n", engine.SP->type_edges);
   printf("Dataset, N, D, T, k, threads_per_team, num_teams, subset_size, degree_top, beam_top, target_recall, beam_width, ave_hops, ave_distances, ave latency, throughput, recall\n");
   fflush(stdout);
   for (size_t max_neighbors_top : vec_max_neighbors_top) {

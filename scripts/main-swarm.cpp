@@ -125,7 +125,9 @@ int main(int argc, char** argv) {
 
   printf(" * num_threads_per_team=%lu\n", num_threads_per_team);
   printf(" * num_teams=%lu\n", num_teams);
-  printf(" * size of vec_beam_width=%lu\n", vec_beam_width.size());
+  printf(" * vec_beam_width=");
+  for (auto v : vec_beam_width) printf("%lu,",v);
+  printf("\n");
   printf(" * subset_size=%lu\n", subset_size);
 
   printf(" * type_starts=%d\n", type_starts);

@@ -230,12 +230,12 @@ Beam SwarmSearch::swarm_search_sparse_(const data_t* query, Beam& beam, TagArray
     //  - copy to the vector
     std::vector<index_t> neighbors_vec(num_neighbors, 0);
     memcpy(neighbors_vec.data(), neighbors, num_neighbors*sizeof(index_t));
-    // if (SP_.type_edges == 1) { // reverse for furthest neighbors first
-    //   std::reverse(neighbors_vec.begin(), neighbors_vec.end());
-    // } else if (SP_.type_edges == 2) { // random neighbors 
-    //   std::shuffle(neighbors_vec.begin(), neighbors_vec.end(), gen);
-    // } 
-    // else { /* nothing, closest neighbors */ }
+    if (SP_.type_edges == 1) { // reverse for furthest neighbors first
+      std::reverse(neighbors_vec.begin(), neighbors_vec.end());
+    } else if (SP_.type_edges == 2) { // random neighbors 
+      std::shuffle(neighbors_vec.begin(), neighbors_vec.end(), gen);
+    } 
+    else { /* nothing, closest neighbors */ }
     
     /* iterate through the neighbors */
     for (index_t i = 0; i < num_neighbors; i++) {
