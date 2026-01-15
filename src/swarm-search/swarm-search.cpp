@@ -207,7 +207,7 @@ Beam SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_
 // MARK: TERM
 // TODO: add max_tally later
 /* termination condition:  */
-bool SwarmSearch::check_termination(size_t beam_position) const {
+bool SwarmSearch::check_termination_(size_t beam_position) const {
   if (beam_position >= SP_.beam_width) {
     return true;
   }
@@ -254,7 +254,7 @@ Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, TagArra
     if (beam_pos >= beam.size()) break; // nothing stored to explore
 
     /* stopping criteria */
-    if (check_termination(beam_pos)) break;
+    if (check_termination_(beam_pos)) break;
     
     /* exploring this node */
     const Candidate& current_candidate = *beam.at(beam_pos);
@@ -345,7 +345,7 @@ Beam SwarmSearch::swarm_search_beam_(const data_t* query, Beam& beam, TagArray& 
     if (beam_pos >= beam.size()) break; // nothing stored to explore
 
     /* stopping criteria */
-    if (check_termination(beam_pos)) break;
+    if (check_termination_(beam_pos)) break;
     
     /* exploring this node */
     const Candidate& current_candidate = *beam.at(beam_pos);
@@ -439,7 +439,7 @@ Beam SwarmSearch::swarm_search_explored_(const data_t* query, Beam& beam, TagArr
     if (beam_pos >= beam.size()) break; // nothing stored to explore
 
     /* stopping criteria */
-    if (check_termination(beam_pos)) break;
+    if (check_termination_(beam_pos)) break;
     
     /* check if another worker has already explored this node */
     const Candidate& current_candidate = *beam.at(beam_pos);
@@ -530,7 +530,7 @@ Beam SwarmSearch::swarm_search_independent_(const data_t* query, Beam& beam, Tag
     if (beam_pos >= beam.size()) break; // nothing stored to explore
 
     /* stopping criteria */
-    if (check_termination(beam_pos)) break;
+    if (check_termination_(beam_pos)) break;
     
     /* exploring this node */
     const Candidate& current_candidate = *beam.at(beam_pos);

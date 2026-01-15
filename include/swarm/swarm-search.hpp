@@ -172,14 +172,15 @@ class SwarmSearch {
               std::vector<double>& latencies);
   // void search_two_graphs(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
   //                        std::vector<double>& latencies);
-  // void search_two_stage(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-  //                       std::vector<double>& latencies);
+  void search_two_stage(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
+                        std::vector<double>& latencies);
 
   // PRIVATE --> INTERNAL SEARCH FUNCS
 
   /* init the beam with the given start nodes */
   Beam swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes) const;
-  bool check_termination(size_t beam_position) const;
+  bool check_termination_(size_t beam_position) const;
+  bool check_termination_sparse_(size_t beam_position) const;
 
   /* bottom layer search functions, 0: visited, 1: beam, 2: explored, 3: independent */
   Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
@@ -190,8 +191,7 @@ class SwarmSearch {
   /* swarm search over a sampled version of the graph */
   // Beam swarm_search_top_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list,
   //                        std::atomic<uint>& tally) const;
-  // Beam swarm_search_sparse_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list,
-  //                        std::atomic<uint>& tally) const;
+  Beam swarm_search_sparse_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
 
 
   SwarmSearchParams SP_;
@@ -383,6 +383,7 @@ class SwarmSearch {
 
 /* declaring the main thread functions for pthread */
 void* thread_main(void* arg);
+void* thread_main_two_stage(void* arg);
 // void* thread_main_explored(void* arg);
 // void* thread_main_beam(void* arg);
 

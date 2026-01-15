@@ -5,6 +5,10 @@ add_executable(swarm_main main-swarm.cpp)
 target_link_libraries(swarm_main PRIVATE swarm)
 target_compile_options(swarm_main PRIVATE -march=native -O3 -fopenmp)
 
+# two-stage swarm search, also on a single graph
+add_executable(swarm_two_stage main-swarm-two-stage.cpp)
+target_link_libraries(swarm_two_stage PRIVATE swarm)
+target_compile_options(swarm_two_stage PRIVATE -march=native -O3 -fopenmp)
 
 # # Beam Search
 # add_executable(beam_search main-beam-search.cpp)
