@@ -1,0 +1,196 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace helper {
+
+std::string filename_stem(const std::string& path) {
+  return std::filesystem::path(path).stem().string();
+}
+
+// MARK: RESULTS HOLDER
+/* */
+
+struct Results {
+
+  std::string dataset_name = "";
+  size_t k = 0;
+  double target_recall = 0.0;
+  std::string index_name = "";
+  std::string search_name = "";
+  std::string file_path = "";
+
+  Results() {};
+  Results(const std::string& dataset_name1, size_t k1, double target_recall1, const std::string& index_name1, 
+        const std::string& search_name1) {
+
+    dataset_name = dataset_name1;
+    k = k1;
+    target_recall = target_recall1;
+    index_name = index_name1;
+    search_name = search_name1;
+    file_path = dataset_name + "-k-" + std::to_string(k) + "-r-" + std::to_string(target_recall) 
+        + "_" + index_name + "_" + search_name + ".csv"; 
+  };
+
+  std::string save_dir = ""; // change if desired
+
+  // results of the search
+  std::vector<double> latencies;
+
+  // metrics
+  double latency_50 = 0.0;
+  double latency_75 = 0.0;
+  double latency_80 = 0.0;
+  double latency_90 = 0.0;
+  double latency_95 = 0.0;
+  double latency_99 = 0.0;
+  double throughput = 0.0;
+  double ave_recall = 0.0;
+  double ave_distances = 0.0;
+  double ave_hops = 0.0;
+
+  // compute latency percentiles
+  void compute_latency_percentiles() {
+    latency_50 = percentile(latencies, 50.0);
+    latency_75 = percentile(latencies, 75.0);
+    latency_80 = percentile(latencies, 80.0);
+    latency_90 = percentile(latencies, 90.0);
+    latency_95 = percentile(latencies, 95.0);
+    latency_99 = percentile(latencies, 99.0);
+  }
+
+  // init the file and write the header
+  std::string init_results_file(std::string save_dir = "") {
+    if (save_dir != "") {
+      file_path = save_dir + file_path;
+    }
+
+    // init and write header
+    std::ofstream out(file_path, std::ios::out);
+    if (!out.is_open()) throw std::runtime_error("results init path not working");
+    std::string header = std::string("Dataset, T, k, target_recall, index, search, search_params_id,")
+                + std::string("recall, throughput, distances, hops, latency_50, latency_75, latency_80, latency_90,")
+                + std::string("latency_95, latency_99");
+    out << header << "\n";
+    return header;
+  }
+
+  // save a row of results
+  std::string save_results_row(std::string search_params_id) {
+
+    // create string for the row
+    std::ostringstream oss;
+    oss << dataset_name << "," << latencies.size() << "," << k << ","
+        << std::fixed << std::setprecision(6) << target_recall << "," 
+        << index_name << "," << search_name << "," << search_params_id << ","
+        << ave_recall << "," << throughput << "," << ave_distances << "," << ave_hops << "," 
+        << latency_50 << "," << latency_75 << "," << latency_80 << "," 
+        << latency_90 << "," << latency_95 << "," << latency_99;
+    std::string row_str = oss.str();
+
+    // save to file
+    std::ofstream out(file_path, std::ios::app);
+    if (!out.is_open()) throw std::runtime_error("results save path not working");
+    out << row_str << "\n";
+    return row_str;
+  }
+
+ private:
+  static double percentile(const std::vector<double>& values, double pct) {
+    if (values.empty()) return 0.0;
+
+    std::vector<double> sorted = values;
+    std::sort(sorted.begin(), sorted.end());
+
+    const double p = std::clamp(pct, 0.0, 100.0) / 100.0;
+    const double pos = p * static_cast<double>(sorted.size() - 1);
+    const size_t lo = static_cast<size_t>(std::floor(pos));
+    const size_t hi = static_cast<size_t>(std::ceil(pos));
+
+    if (lo == hi) return sorted[lo];
+    const double alpha = pos - static_cast<double>(lo);
+    return sorted[lo] * (1.0 - alpha) + sorted[hi] * alpha;
+  }
+};
+
+
+
+// MARK: OPT
+/* binary search */
+template <class EvalRecall>
+size_t optimize_V(EvalRecall eval_recall, double target_recall, size_t V, size_t min_V, size_t max_V) {
+  V = std::clamp(V, min_V, max_V);
+
+  /* Helper lambda function: binary search within [lo, hi] */
+  auto binary_search = [&](size_t lo, size_t hi) -> size_t {
+    if (eval_recall(lo) >= target_recall) return lo;
+    while (hi - lo > 1) {
+      int mid = lo + (hi - lo) / 2;
+      if (eval_recall(mid) >= target_recall) {
+        hi = mid;  // can still meet target, try smaller
+      } else {
+        lo = mid;  // too small, move up
+      }
+    }
+    return hi;  // hi is the smallest that works
+  };
+
+  // Case 1: starting size already good → decrease beam width
+  double r = eval_recall(V);
+  size_t best_V;
+  if (r >= target_recall) {
+    size_t hi = V;
+    size_t lo = std::max(min_V, hi / 2);
+
+    // Exponential search downward to find lower bound
+    r = eval_recall(lo);
+    while (lo > min_V && r >= target_recall) {
+      hi = lo;
+      lo = std::max(min_V, lo / 2);
+      r = eval_recall(lo);
+    }
+
+    // Now [lo, hi] brackets the solution (or lo == min_V)
+    // If even min_beam works, that’s the answer.
+    if (lo == min_V && r >= target_recall) {
+      return min_V;
+    }
+
+    /* binary search */
+    best_V = binary_search(lo, hi);
+  }
+  // Case 2: starting beam not good enough → increase beam width
+  else {
+    size_t lo = V;
+    size_t hi = std::min(max_V, std::max(V * 2, V + 1));
+
+    // Exponential search upward to find upper bound
+    r = eval_recall(hi);
+    while (hi <= max_V && r < target_recall) {
+      lo = hi;
+      if (hi == max_V) break;
+      hi = std::min(max_V, hi * 2);
+      r = eval_recall(hi);
+    }
+
+    // If even max_V doesn't reach target, fail.
+    if (hi == max_V && r < target_recall) {
+      return max_V;
+    }
+
+    /* binary search */
+    best_V = binary_search(lo, hi);
+  }
+
+  return best_V;
+}
+
+};  // namespace helper

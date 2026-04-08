@@ -1,12 +1,4 @@
-/**
- * @file main-swarm-two-stage.cpp
- * @author Cole Foster (cole_foster@brown.edu)
- * @brief 
- * @date 2026-01-15
- * 
- * @copyright Copyright (c) 2026
- * 
-*/
+// Cole Foster
 
 #include <algorithm>
 #include <chrono>
@@ -20,9 +12,7 @@
 #include <swarm/start-nodes.hpp>
 using namespace swarm;
 
-// func!
-template <class EvalRecall>
-size_t optimize_V(EvalRecall eval_recall, double target_recall, size_t V, size_t min_V, size_t max_V);
+#include "helper.hpp"
 
 struct Engine {
   datasets::Dataset<float>* dataset;
@@ -71,7 +61,7 @@ struct Engine {
 
 // MARK: ARGS
 int main(int argc, char** argv) {
-  printf("Begin two-stage swarm search...\n");
+  printf("START!... ...\n");
   CLI::App app{"Swarm search, oracle starts"};
 
   /* dataset options */
@@ -89,12 +79,15 @@ int main(int argc, char** argv) {
   /* search options */
   size_t k = 10;
   app.add_option("-k", k, "k for knn");
+  double target_recall = 0; // 0.99;
+  app.add_option("-a,--recall", target_recall, "target recall. Value greater than 0 invokes tuning beam width");
   std::string graph_name = "VAMANA";
   app.add_option("--gn", graph_name, "path to the graph");
   std::string graph_path = "/users/cfoste18/scratch/swarm/graphs/MSSPACEV1M-Vamana-R-96-L-256-a-1.2-two_pass-0.graph";
   app.add_option("-G,--graph_path", graph_path, "path to the graph");
-  double target_recall = 0; // 0.99;
-  app.add_option("-a,--recall", target_recall, "target recall. Value greater than 0 invokes tuning beam width");
+  std::vector<size_t> vec_max_neighbors = {0};
+  app.add_option("-d,--degree", vec_max_neighbors, "vec_max_neighbors to consider in graph. 0 means full graph");
+  
 
   /* swarm options */
   size_t num_threads_per_team = 1;
@@ -111,18 +104,10 @@ int main(int argc, char** argv) {
   app.add_option("--ts", type_starts, "type_starts (redistribution policy)");
   int type_list = -1;    // -1: default, 0: visited list, 1: beam list, 2: explored list, 3: independent
   app.add_option("--tl", type_list, "type_list (list type)");
-  int type_edges = -1;     // -1: default, 0: closest, 1: furthest, 2: random
-  app.add_option("--te", type_edges, "type_search (list type)");
+  // int type_edges = -1;     // -1: default, 0: closest, 1: furthest, 2: random
+  // app.add_option("--te", type_edges, "type_search (list type)");
   // bool search_bottom_ = true;     // if false, skip the search over graph (to test quality of start nodes )
   // bool search_top_ = true;        // if false, skip the initial top search (to test search quality without it)
-
-  /* first stage options */
-  std::vector<size_t> vec_beam_width_top = {1};
-  app.add_option("--bt", vec_beam_width_top, "vec_beam_width_top");
-  std::vector<size_t> vec_max_neighbors_top = {32};
-  app.add_option("--mnt", vec_max_neighbors_top, "vec_max_neighbors_top");
-  // size_t vec_max_steps_top {10000};
-  // app.add_option("--mst", vec_max_steps_top, "vec_max_steps_top");
 
   CLI11_PARSE(app, argc, argv);
 
@@ -147,14 +132,6 @@ int main(int argc, char** argv) {
 
   printf(" * type_starts=%d\n", type_starts);
   printf(" * type_list=%d\n", type_list);
-  printf(" * type_edges=%d\n", type_edges);
-
-  printf(" * vec_beam_width_top=");
-  for (auto v : vec_beam_width_top) printf("%lu,",v);
-  printf("\n");
-  printf(" * vec_max_neighbors_top=");
-  for (auto v : vec_max_neighbors_top) printf("%lu,",v);
-  printf("\n");
   fflush(stdout);
 
   // MARK: LOAD
@@ -197,16 +174,15 @@ int main(int argc, char** argv) {
   /* prep the search-time parameters */
   engine.SP->k = k;
   engine.SP->beam_width = 4;     // init, varied by vec or optimization
-  engine.SP->k_top = k;          // k_top=k
+  engine.SP->max_neighbors = 0;  // init, varied by vec
+  engine.SP->k_top = k;          // k_top = k
   if (type_starts >= 0) {
     engine.SP->type_starts = type_starts;
   }
   if (type_list >= 0) {
     engine.SP->type_list = type_list;
   }
-  if (type_edges >= 0) {
-    engine.SP->type_edges = type_edges;
-  }
+  // engine.SP->type_edges = 0;
 
   // MARK: STARTS
   {
@@ -255,7 +231,7 @@ int main(int argc, char** argv) {
 
     /* perform the search */
     auto tStart = std::chrono::high_resolution_clock::now();
-    engine.searcher->search_two_stage(queries, engine.vec_results, engine.vec_latencies);
+    engine.searcher->search(queries, engine.vec_results, engine.vec_latencies);
     auto tEnd = std::chrono::high_resolution_clock::now();
 
     /* record metrics */
@@ -273,111 +249,36 @@ int main(int argc, char** argv) {
   };
 
   // MARK: RUN
-  printf("Two-Stage Swarm Search\n");
   printf("Graph: %s\n", graph_path.c_str());
   printf("Type Starts: %d\n", engine.SP->type_starts);
   printf("Type List: %d\n", engine.SP->type_list);
-  printf("Type Edges: %d\n", engine.SP->type_edges);
-  printf("Dataset, N, D, T, k, threads_per_team, num_teams, subset_size, degree_top, beam_top, target_recall, beam_width, ave_hops, ave_distances, ave latency, throughput, recall\n");
+  printf("Dataset, N, D, T, k, threads_per_team, num_teams, subset_size, degree, target_recall, beam_width, ave_hops, ave_distances, ave latency, throughput, recall\n");
   fflush(stdout);
-  for (size_t max_neighbors_top : vec_max_neighbors_top) {
-    engine.SP->max_neighbors_top = max_neighbors_top;
-  
-      for (size_t beam_width_top : vec_beam_width_top) {
-      engine.SP->beam_width_top = beam_width_top;
+  for (size_t max_neighbors : vec_max_neighbors) {
+    engine.SP->max_neighbors = max_neighbors;
+    
+    for (size_t beam_width : vec_beam_width) {
+      engine.num_threads_per_team = num_threads_per_team;
+      engine.num_teams = num_teams;
+      searcher.spawn_threads(engine.num_threads_per_team, engine.num_teams); 
 
-      for (size_t beam_width : vec_beam_width) {
-        engine.num_threads_per_team = num_threads_per_team;
-        engine.num_teams = num_teams;
-        searcher.spawn_threads(engine.num_threads_per_team, engine.num_teams); 
-
-        /* perform optimization to hit the desired recall threshold */
-        if (target_recall > 0) {
-          beam_width = optimize_V(eval_recall, target_recall, beam_width, 1, 2048);
-        }
-
-        /* eval and output stats */
-        eval_recall(beam_width);
-
-        /* print the stats */
-        printf("%s, %lu, %lu, ", dataset_name.c_str(), dataset.get_dataset_size(), dataset.get_dimension());
-        printf("%lu, %lu, %lu, %lu, %lu, %lu, %lu, ", engine.num_queries, k, engine.num_threads_per_team, engine.num_teams, subset_size, max_neighbors_top, beam_width_top);
-        printf("%.3f, %lu, %.2f, %.2f, %.4f, %.2f, %.4f\n", target_recall, beam_width, engine.ave_hops, engine.ave_distances, engine.ave_latency, engine.throughput, engine.ave_recall);
-        fflush(stdout);
-        searcher.kill_threads();
+      /* perform optimization to hit the desired recall threshold */
+      if (target_recall > 0) {
+        beam_width = helper::optimize_V(eval_recall, target_recall, beam_width, 1, 2048);
       }
+
+      /* eval and output stats */
+      eval_recall(beam_width);
+
+      /* print the stats */
+      printf("%s, %lu, %lu, ", dataset_name.c_str(), dataset.get_dataset_size(), dataset.get_dimension());
+      printf("%lu, %lu, %lu, %lu, %lu, %lu, ", engine.num_queries, k, engine.num_threads_per_team, engine.num_teams, subset_size, max_neighbors);
+      printf("%.3f, %lu, %.2f, %.2f, %.2f, %.2f, %.4f, %.2f, %.4f\n", target_recall, beam_width, engine.ave_hops_top, engine.ave_distances_top, engine.ave_hops, engine.ave_distances, engine.ave_latency, engine.throughput, engine.ave_recall);
+      fflush(stdout);
+      searcher.kill_threads();
     }
   }
 
   return 0;
 }
 
-// MARK: OPT
-/* binary search, written with GPT-5 */
-template <class EvalRecall>
-size_t optimize_V(EvalRecall eval_recall, double target_recall, size_t V, size_t min_V, size_t max_V) {
-  V = std::clamp(V, min_V, max_V);
-
-  /* Helper lambda function: binary search within [lo, hi] */
-  auto binary_search = [&](size_t lo, size_t hi) -> size_t {
-    if (eval_recall(lo) >= target_recall) return lo;
-    while (hi - lo > 1) {
-      int mid = lo + (hi - lo) / 2;
-      if (eval_recall(mid) >= target_recall) {
-        hi = mid;  // can still meet target, try smaller
-      } else {
-        lo = mid;  // too small, move up
-      }
-    }
-    return hi;  // hi is the smallest that works
-  };
-
-  // Case 1: starting size already good → decrease beam width
-  double r = eval_recall(V);
-  size_t best_V;
-  if (r >= target_recall) {
-    size_t hi = V;
-    size_t lo = std::max(min_V, hi / 2);
-
-    // Exponential search downward to find lower bound
-    r = eval_recall(lo);
-    while (lo > min_V && r >= target_recall) {
-      hi = lo;
-      lo = std::max(min_V, lo / 2);
-      r = eval_recall(lo);
-    }
-
-    // Now [lo, hi] brackets the solution (or lo == min_V)
-    // If even min_beam works, that’s the answer.
-    if (lo == min_V && r >= target_recall) {
-      return min_V;
-    }
-
-    /* binary search */
-    best_V = binary_search(lo, hi);
-  }
-  // Case 2: starting beam not good enough → increase beam width
-  else {
-    size_t lo = V;
-    size_t hi = std::min(max_V, std::max(V * 2, V + 1));
-
-    // Exponential search upward to find upper bound
-    r = eval_recall(hi);
-    while (hi <= max_V && r < target_recall) {
-      lo = hi;
-      if (hi == max_V) break;
-      hi = std::min(max_V, hi * 2);
-      r = eval_recall(hi);
-    }
-
-    // If even max_V doesn't reach target, fail.
-    if (hi == max_V && r < target_recall) {
-      return max_V;
-    }
-
-    /* binary search */
-    best_V = binary_search(lo, hi);
-  }
-
-  return best_V;
-}

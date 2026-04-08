@@ -24,7 +24,6 @@ SwarmSearch::SwarmSearch(const Dataset* dataset, const Graph* graph)
   for (size_t c = 0; c < MAX_CORES; c++) {
     start_nodes_[c] = start_node_selector_->select_random(32, c);
   }
-  start_nodes_top_.resize(MAX_CORES);
 }
 
 SwarmSearch::~SwarmSearch() {
@@ -272,6 +271,7 @@ Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, TagArra
     index_t num_neighbors;
     const index_t* neighbors = get_neighbors_(current_node, num_neighbors);
     for (index_t i = 0; i < num_neighbors; i++) {
+      if (SP_.max_neighbors > 0 && i >= SP_.max_neighbors) break;
       index_t neighbor_node = neighbors[i];
 
       // skip if already visited (SHARED LIST)
@@ -363,6 +363,7 @@ Beam SwarmSearch::swarm_search_beam_(const data_t* query, Beam& beam, TagArray& 
     index_t num_neighbors;
     const index_t* neighbors = get_neighbors_(current_node, num_neighbors);
     for (index_t i = 0; i < num_neighbors; i++) {
+      if (SP_.max_neighbors > 0 && i >= SP_.max_neighbors) break;
       index_t neighbor_node = neighbors[i];
 
       // skip if already visited by this worker
@@ -458,6 +459,7 @@ Beam SwarmSearch::swarm_search_explored_(const data_t* query, Beam& beam, TagArr
     index_t num_neighbors;
     const index_t* neighbors = get_neighbors_(current_node, num_neighbors);
     for (index_t i = 0; i < num_neighbors; i++) {
+      if (SP_.max_neighbors > 0 && i >= SP_.max_neighbors) break;
       index_t neighbor_node = neighbors[i];
 
       // skip if already visited by this worker
@@ -548,6 +550,7 @@ Beam SwarmSearch::swarm_search_independent_(const data_t* query, Beam& beam, Tag
     index_t num_neighbors;
     const index_t* neighbors = get_neighbors_(current_node, num_neighbors);
     for (index_t i = 0; i < num_neighbors; i++) {
+      if (SP_.max_neighbors > 0 && i >= SP_.max_neighbors) break;
       index_t neighbor_node = neighbors[i];
 
       // skip if already visited

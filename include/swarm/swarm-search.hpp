@@ -130,6 +130,7 @@ struct SwarmSearchParams {
   size_t max_tally {0}; 
 
   /* top graph params */
+  size_t num_threads_top {0};
   size_t k_top {1};
   size_t beam_width_top {1};
   size_t max_steps_top {10000};
@@ -142,8 +143,8 @@ struct SwarmSearchParams {
   int type_edges {0};     // 0: closest, 1: furthest, 2: random
 
   /* testing */
-  bool search_bottom_ = true;     // if false, skip the search over graph (to test quality of start nodes )
-  bool search_top_ = true;        // if false, skip the initial top search (to test search quality without it)
+  bool search_bottom = true;     // if false, skip the search over graph (to test quality of start nodes )
+  bool search_top = true;        // if false, skip the initial top search (to test search quality without it)
 
 }; // struct SwarmSearchParams
 
@@ -170,8 +171,8 @@ class SwarmSearch {
   // THREE NEW EXTERNAL FUNCS
   void search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
               std::vector<double>& latencies);
-  // void search_two_graphs(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-  //                        std::vector<double>& latencies);
+  void search_two_graphs(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
+                         std::vector<double>& latencies);
   void search_two_stage(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                         std::vector<double>& latencies);
 
@@ -181,6 +182,7 @@ class SwarmSearch {
   Beam swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes) const;
   bool check_termination_(size_t beam_position) const;
   bool check_termination_sparse_(size_t beam_position) const;
+  bool check_termination_top_(size_t beam_position) const;
 
   /* bottom layer search functions, 0: visited, 1: beam, 2: explored, 3: independent */
   Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
@@ -192,6 +194,7 @@ class SwarmSearch {
   // Beam swarm_search_top_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list,
   //                        std::atomic<uint>& tally) const;
   Beam swarm_search_sparse_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
+  Beam swarm_search_top_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
 
 
   SwarmSearchParams SP_;
@@ -363,7 +366,6 @@ class SwarmSearch {
 
   /* top layer graph */
   const Graph* graph_top_{nullptr};  // non-owning view, cannot change graph
-  std::vector<std::vector<index_t>> start_nodes_top_{};
   inline const index_t* get_neighbors_top_(index_t index, index_t& num_neighbors) const {
     assert(graph_top_);
     assert(index < dataset_size_);
@@ -383,6 +385,7 @@ class SwarmSearch {
 /* declaring the main thread functions for pthread */
 void* thread_main(void* arg);
 void* thread_main_two_stage(void* arg);
+void* thread_main_two_graphs(void* arg);
 // void* thread_main_explored(void* arg);
 // void* thread_main_beam(void* arg);
 

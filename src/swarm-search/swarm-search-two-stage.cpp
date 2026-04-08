@@ -70,67 +70,82 @@ void* thread_main_two_stage(void* arg) {
   while (q < pool.num_queries_) {
 
     /* initialize the beam */
-    Beam candidates = searcher.swarm_init_beam_((*pool.queries_)[q], start_nodes);
+    Beam candidates; 
 
-    /* OPTION: do I redistribute start nodes here? */
+    if (SP.search_top) {
+    
+      /* workers participating in first stage */
+      if (SP.num_threads_top == 0 || thread_id < SP.num_threads_top) {
 
-    /* perform the first-stage search (on the sparse graph) */
-    candidates = searcher.swarm_search_sparse_((*pool.queries_)[q], candidates, visited_list, team_list);
+        /* exhaustive search on pivots */
+        candidates = searcher.swarm_init_beam_((*pool.queries_)[q], start_nodes);
+      
+        /* OPTION: do I redistribute start nodes here? */
+        // leave for now, not much different
 
-    /* add option for redistribution */
-    // 0: no redistribution, 1: redistribute all nodes evenly, 2: redistribute closest nodes
-    if (SP.type_starts > 0) {
-
-      /* merge the result of all initial searches */
-      pthread_mutex_lock(mutex);  // lock
-      team_beam.insert(candidates);
-      pthread_mutex_unlock(mutex);  // unlock
-      candidates.clear();
-      pthread_barrier_wait(barrier);
-
-      /* reset the shared beam list, can delete (b/c not used in this search func) */
-      if (thread_id == 0) {
-        team_list.reset();
+        /* perform the first-stage search (on the sparse graph) */
+        candidates = searcher.swarm_search_sparse_((*pool.queries_)[q], candidates, visited_list, team_list);
       }
-      pthread_barrier_wait(barrier);
 
-      /* full redistribution of nodes */
-      if (SP.type_starts == 1) { 
-        for (size_t t = 0; t < SP.k; t++) { 
-          size_t node_id = (t*num_threads) + thread_id;
-          if (node_id >= team_beam.size()) break;
-          Candidate start_node = *team_beam.at(node_id);
-          start_node.flag = false;
-          candidates.insert(start_node);
+      /* add option for redistribution */
+      // 0: no redistribution, 1: redistribute all nodes evenly, 2: redistribute closest nodes
+      if (SP.type_starts > 0) {
+
+        /* merge the result of all initial searches */
+        pthread_mutex_lock(mutex);  // lock
+        team_beam.insert(candidates);
+        pthread_mutex_unlock(mutex);  // unlock
+        candidates.clear();
+        pthread_barrier_wait(barrier);
+
+        /* reset the shared beam list, can delete (b/c not used in this search func) */
+        if (thread_id == 0) {
+          team_list.reset();
         }
-      } 
-      /* redistribution of only the closest m nodes */
-      else if (SP.type_starts == 2) { 
-        { 
-          size_t node_id = thread_id;
-          if (node_id >= team_beam.size()) break;
-          Candidate start_node = *team_beam.at(node_id);
-          start_node.flag = false;
-          candidates.insert(start_node);
+        pthread_barrier_wait(barrier);
+
+        /* full redistribution of nodes */
+        if (SP.type_starts == 1) { 
+          for (size_t t = 0; t < SP.k; t++) { 
+            size_t node_id = (t*num_threads) + thread_id;
+            if (node_id >= team_beam.size()) break;
+            Candidate start_node = *team_beam.at(node_id);
+            start_node.flag = false;
+            candidates.insert(start_node);
+          }
+        } 
+        /* redistribution of only the closest m nodes */
+        else if (SP.type_starts == 2) { 
+          { 
+            size_t node_id = thread_id;
+            if (node_id >= team_beam.size()) break;
+            Candidate start_node = *team_beam.at(node_id);
+            start_node.flag = false;
+            candidates.insert(start_node);
+          }
+        /* error */
+        } else {
+          throw std::runtime_error("Error: incorrect option for type_search given\n");
         }
-      /* error */
-      } else {
-        throw std::runtime_error("Error: incorrect option for type_search given\n");
       }
+    } else {
+      candidates = searcher.swarm_init_beam_((*pool.queries_)[q], start_nodes);
     }
 
     /* perform the search over the full graph */
-    // 0: visited list, 1: beam list, 2: explored list, 3: independent
-    if (SP.type_list == 0) {
-      candidates = searcher.swarm_search_visited_((*pool.queries_)[q], candidates, visited_list, team_list);
-    } else if (SP.type_list == 1) {
-      candidates = searcher.swarm_search_beam_((*pool.queries_)[q], candidates, visited_list, team_list);
-    } else if (SP.type_list == 2) {
-      candidates = searcher.swarm_search_explored_((*pool.queries_)[q], candidates, visited_list, team_list);
-    } else if (SP.type_list == 3) {
-      candidates = searcher.swarm_search_independent_((*pool.queries_)[q], candidates, visited_list, team_list);
-    } else {
-      throw std::runtime_error("Error: bad option for type_list given (0-3 only)\n");
+    if (SP.search_bottom) {
+      // 0: visited list, 1: beam list, 2: explored list, 3: independent
+      if (SP.type_list == 0) {
+        candidates = searcher.swarm_search_visited_((*pool.queries_)[q], candidates, visited_list, team_list);
+      } else if (SP.type_list == 1) {
+        candidates = searcher.swarm_search_beam_((*pool.queries_)[q], candidates, visited_list, team_list);
+      } else if (SP.type_list == 2) {
+        candidates = searcher.swarm_search_explored_((*pool.queries_)[q], candidates, visited_list, team_list);
+      } else if (SP.type_list == 3) {
+        candidates = searcher.swarm_search_independent_((*pool.queries_)[q], candidates, visited_list, team_list);
+      } else {
+        throw std::runtime_error("Error: bad option for type_list given (0-3 only)\n");
+      }
     }
 
     // merge the queues
@@ -255,6 +270,8 @@ Beam SwarmSearch::swarm_search_sparse_(const data_t* query, Beam& beam, TagArray
   }
 
 #ifdef _RECORD_METRICS
+  metrics_hops_top_.fetch_add(local_hops);
+  metrics_distance_computations_top_.fetch_add(local_distances);
   metrics_hops_.fetch_add(local_hops);
   metrics_distance_computations_.fetch_add(local_distances);
 #endif
