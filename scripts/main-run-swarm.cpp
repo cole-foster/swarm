@@ -85,7 +85,7 @@ int main(int argc, char** argv) {
   std::vector<double> vec_target_recall = {0.90, 0.95, 0.99, 0.995};
   app.add_option("-a,--recall", vec_target_recall, "target recall, tuning beam width");
   std::string graph_name = "";
-  app.add_option("--gn", graph_name, "type of graph to load, e.g., Vamana or HNSW")->required();
+  app.add_option("--gn", graph_name, "type of graph to load, e.g., VAMANA or HNSW")->required();
   std::string graph_path = "";
   app.add_option("-G,--graph_path", graph_path, "path to the graph")->required();
   
@@ -262,7 +262,7 @@ int main(int argc, char** argv) {
 
       /* perform optimization to hit the desired recall threshold */
       if (target_recall > 0) {
-        beam_width = helper::optimize_V(eval_recall, target_recall, beam_width, 1, 4096);
+        beam_width = helper::optimize_V(eval_recall, target_recall, beam_width, 1, 10000);
       }
 
       /* eval and output stats , two tries*/

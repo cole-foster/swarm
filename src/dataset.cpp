@@ -18,41 +18,42 @@ namespace swarm {
 
 
 /* Constructor, for initializing the dataset (and later adding points) */
-Dataset::Dataset(size_t dataset_size, size_t dimension, DistanceType distance_type)
-    : dataset_size_(dataset_size), dimension_(dimension), distance_type_(distance_type) {
+// Dataset::Dataset(size_t dataset_size, size_t dimension, DistanceType distance_type)
+//     : dataset_size_(dataset_size), dimension_(dimension), distance_type_(distance_type) {
   
-  /* init the dataset*/
-  try {
-    data_ = new data_t[dataset_size_ * dimension_];
-  } catch (const std::bad_alloc& e) {
-    throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(dataset_size_ * dimension_ * sizeof(data_t)));
-  }
-  init_distance();  // init the space
-}
+//   /* init the dataset*/
+//   try {
+//     data_ = new data_t[dataset_size_ * dimension_];
+//   } catch (const std::bad_alloc& e) {
+//     throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(dataset_size_ * dimension_ * sizeof(data_t)));
+//   }
+//   init_distance();  // init the space
+// }
 
 /* Constructor, for copying the dataset */
 Dataset::Dataset(const data_t* data, size_t dataset_size, size_t dimension, DistanceType distance_type)
     : dataset_size_(dataset_size), dimension_(dimension), distance_type_(distance_type) {
 
-  /* init the dataset*/
-  try {
-    data_ = new data_t[dataset_size_ * dimension_];
-  } catch (const std::bad_alloc& e) {
-    throw std::runtime_error("Allocation failed, num_bytes = " +
-                             std::to_string(dataset_size_ * dimension_ * sizeof(data_t)));
-  }
+  // /* init the dataset*/
+  // try {
+  //   data_ = new data_t[dataset_size_ * dimension_];
+  // } catch (const std::bad_alloc& e) {
+  //   throw std::runtime_error("Allocation failed, num_bytes = " +
+  //                            std::to_string(dataset_size_ * dimension_ * sizeof(data_t)));
+  // }
 
   /* copy the dataset */
-  std::memcpy(data_, data, dataset_size_ * dimension_ * sizeof(data_t));
+  // std::memcpy(data_, data, dataset_size_ * dimension_ * sizeof(data_t));
+  data_ = data;
   init_distance();  // init the space
 }
 
 /* add this point to the initialized dataset */
-void Dataset::add_point(index_t index, const data_t* ptr) {
-  if (!data_) throw std::runtime_error("No dataset defined!\n");
-  if (index >= dataset_size_) throw std::runtime_error("Element index out of bounds: " + std::to_string(index));
-  std::memcpy(data_ + index*dimension_, ptr, dimension_*sizeof(data_t));
-}
+// void Dataset::add_point(index_t index, const data_t* ptr) {
+//   if (!data_) throw std::runtime_error("No dataset defined!\n");
+//   if (index >= dataset_size_) throw std::runtime_error("Element index out of bounds: " + std::to_string(index));
+//   std::memcpy(data_ + index*dimension_, ptr, dimension_*sizeof(data_t));
+// }
 
 /* add this */
 void Dataset::init_distance() {
@@ -96,7 +97,7 @@ float Dataset::compute_distance(const data_t* index1_ptr, const data_t* index2_p
 std::vector<data_t> Dataset::get_index_data(index_t index) const {
   if (!data_) throw std::runtime_error("No dataset defined!\n");
   if (index >= dataset_size_) throw std::runtime_error("Element of requested data out of bounds: " + std::to_string(index));
-  data_t* ptr = get_data_by_index(index);
+  const data_t* ptr = get_data_by_index(index);
   std::vector<data_t> vec(dimension_);
   std::memcpy(vec.data(), ptr, dimension_ * sizeof(data_t));
   return vec;

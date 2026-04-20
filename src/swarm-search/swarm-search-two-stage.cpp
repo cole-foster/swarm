@@ -51,6 +51,7 @@ void* thread_main_two_stage(void* arg) {
   pthread_barrier_t* barrier = &pool.team_barrier_[team_id];
   TagArrayShared& team_list = *pool.team_list_[team_id];
   Beam& team_beam = pool.team_beam_[team_id];
+  std::atomic<uint>& team_tally = pool.team_tally_[team_id];
 
   /* initialize the search */
   if (thread_id == 0) {
@@ -58,6 +59,7 @@ void* thread_main_two_stage(void* arg) {
     team_list.reset();                   // initializes shared list for next iter
     team_beam.clear();
     team_beam.resize(SP.k*num_threads);
+    team_tally.store(0);
 #ifdef _RECORD_REDUNDANCY
     searcher.metrics_reset_rundandancy();
 #endif
@@ -73,19 +75,12 @@ void* thread_main_two_stage(void* arg) {
     Beam candidates; 
 
     if (SP.search_top) {
-    
-      /* workers participating in first stage */
-      if (SP.num_threads_top == 0 || thread_id < SP.num_threads_top) {
 
-        /* exhaustive search on pivots */
-        candidates = searcher.swarm_init_beam_((*pool.queries_)[q], start_nodes);
-      
-        /* OPTION: do I redistribute start nodes here? */
-        // leave for now, not much different
+      /* exhaustive search on pivots */
+      candidates = searcher.swarm_init_beam_((*pool.queries_)[q], start_nodes);
 
-        /* perform the first-stage search (on the sparse graph) */
-        candidates = searcher.swarm_search_sparse_((*pool.queries_)[q], candidates, visited_list, team_list);
-      }
+      /* perform the first-stage search (on the sparse graph) */
+      candidates = searcher.swarm_search_sparse_((*pool.queries_)[q], candidates, visited_list, team_list);
 
       /* add option for redistribution */
       // 0: no redistribution, 1: redistribute all nodes evenly, 2: redistribute closest nodes
@@ -136,7 +131,7 @@ void* thread_main_two_stage(void* arg) {
     if (SP.search_bottom) {
       // 0: visited list, 1: beam list, 2: explored list, 3: independent
       if (SP.type_list == 0) {
-        candidates = searcher.swarm_search_visited_((*pool.queries_)[q], candidates, visited_list, team_list);
+        candidates = searcher.swarm_search_visited_((*pool.queries_)[q], candidates, visited_list, team_list, team_tally);
       } else if (SP.type_list == 1) {
         candidates = searcher.swarm_search_beam_((*pool.queries_)[q], candidates, visited_list, team_list);
       } else if (SP.type_list == 2) {
@@ -164,6 +159,7 @@ void* thread_main_two_stage(void* arg) {
       query_id.store(pool.query_counter_.fetch_add(1, std::memory_order_relaxed));  // increment, pass to other threads
       team_list.reset();                   // initializes shared list for next iter
       team_beam.clear();
+      team_tally.store(0);
 #ifdef _RECORD_REDUNDANCY
       /* update count for unique explored/visited nodes, then reset */
       searcher.metrics_update_rundundancy();
@@ -225,7 +221,7 @@ Beam SwarmSearch::swarm_search_sparse_(const data_t* query, Beam& beam, TagArray
 
   /* perform the swarm search loop: shared visited list */
   size_t num_steps = 0;
-  while (++num_steps <= SP_.max_steps) {
+  while (++num_steps <= SP_.max_steps_top) {
     size_t beam_pos = beam.get_next_and_mark();
     if (beam_pos >= beam.size()) break; // nothing stored to explore
 
@@ -239,23 +235,12 @@ Beam SwarmSearch::swarm_search_sparse_(const data_t* query, Beam& beam, TagArray
     local_hops++;
 #endif
 
-    /* iterate through a select group of the neighbors */
+    /* iterate through a sparse set of the neighbors */
     index_t num_neighbors;
     const index_t* neighbors = get_neighbors_(current_node, num_neighbors);
-    //  - copy to the vector
-    std::vector<index_t> neighbors_vec(num_neighbors, 0);
-    memcpy(neighbors_vec.data(), neighbors, num_neighbors*sizeof(index_t));
-    if (SP_.type_edges == 1) { // reverse for furthest neighbors first
-      std::reverse(neighbors_vec.begin(), neighbors_vec.end());
-    } else if (SP_.type_edges == 2) { // random neighbors 
-      std::shuffle(neighbors_vec.begin(), neighbors_vec.end(), gen);
-    } 
-    else { /* nothing, closest neighbors */ }
-    
-    /* iterate through the neighbors */
     for (index_t i = 0; i < num_neighbors; i++) {
       if (i >= SP_.max_neighbors_top) break;
-      index_t neighbor_node = neighbors_vec[i];
+      index_t neighbor_node = neighbors[i];
 
       // skip if already visited (SHARED LIST)
       if (!shared_list.insert(neighbor_node)) continue;

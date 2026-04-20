@@ -125,6 +125,7 @@ struct SwarmSearchParams {
   /* full graph params */
   size_t k {1};
   size_t beam_width {4};
+  size_t max_beam_width {4};
   size_t max_steps {10000};
   size_t max_neighbors {0};
   size_t max_tally {0}; 
@@ -181,10 +182,12 @@ class SwarmSearch {
   /* init the beam with the given start nodes */
   Beam swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes) const;
   bool check_termination_(size_t beam_position) const;
+  bool check_termination_(size_t beam_position, std::atomic<uint>& tally, bool& flag_tallied) const;
   bool check_termination_sparse_(size_t beam_position) const;
   bool check_termination_top_(size_t beam_position) const;
 
   /* bottom layer search functions, 0: visited, 1: beam, 2: explored, 3: independent */
+  Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list, std::atomic<uint>& tally) const;
   Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
   Beam swarm_search_beam_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
   Beam swarm_search_explored_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;

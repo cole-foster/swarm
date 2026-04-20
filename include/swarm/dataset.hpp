@@ -42,16 +42,16 @@ inline DistanceType to_DistanceType(const std::string& str) {
 class Dataset {
  public:
   Dataset() {};
-  Dataset(size_t dataset_size, size_t dimension, DistanceType distance_type);
+  // Dataset(size_t dataset_size, size_t dimension, DistanceType distance_type);
   Dataset(const data_t* data, size_t dataset_size, size_t dimension, DistanceType distance_type);
   ~Dataset() { clear(); }
 
   // clear all data
   void clear() {
-    if (data_) {
-      delete[] data_;
-      data_ = nullptr;
-    }
+    // if (data_) {
+    //   delete[] data_;
+    //   data_ = nullptr;
+    // }
     if (space_) {
       delete space_;
       space_ = nullptr;
@@ -62,7 +62,7 @@ class Dataset {
   }
 
   /* add/update the point representation */
-  void add_point(index_t index, const data_t* ptr);
+  // void add_point(index_t index, const data_t* ptr);
 
   // print information on the dataset
   inline void print_info() const {
@@ -85,7 +85,7 @@ class Dataset {
   inline size_t get_dimension() const { return dimension_; }
 
  private:
-  data_t* data_{nullptr};  // owning view of the dataset
+  const data_t* data_{nullptr};  // owning view of the dataset
   size_t dataset_size_{0};
   size_t dimension_{0};
   DistanceType distance_type_{DistanceType::invalid};
@@ -96,7 +96,7 @@ class Dataset {
   void* dist_func_param_{nullptr};
   void init_distance();
 
-  inline data_t* get_data_by_index(index_t index) const { return (data_ + index * dimension_); }
+  inline const data_t* get_data_by_index(index_t index) const { return (data_ + index * dimension_); }
 
 };  // class Dataset
 };  // namespace swarm

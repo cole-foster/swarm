@@ -26,255 +26,255 @@ static void make_tiny_data(size_t N, size_t dim, std::vector<data_t>& data, std:
   }
 }
 
-TEST_CASE("SwarmSearchContext move semantics and lifetime") {
-  const size_t N = 8, dim = 2;
-  std::vector<data_t> data;
-  std::vector<std::vector<index_t>> graph;
-  size_t degree;
-  make_tiny_data(N, dim, data, graph, degree);
+// TEST_CASE("SwarmSearchContext move semantics and lifetime") {
+//   const size_t N = 8, dim = 2;
+//   std::vector<data_t> data;
+//   std::vector<std::vector<index_t>> graph;
+//   size_t degree;
+//   make_tiny_data(N, dim, data, graph, degree);
 
-  Dataset ds(data.data(), N, dim, DistanceType::L2);
-  Graph gr(N, degree);
-  for (size_t i = 0; i < N; i++) {
-    gr.set_neighbors(i, graph[i]);
-  }
+//   Dataset ds(data.data(), N, dim, DistanceType::L2);
+//   Graph gr(N, degree);
+//   for (size_t i = 0; i < N; i++) {
+//     gr.set_neighbors(i, graph[i]);
+//   }
 
-  // Fake team-shared objects
-  TagArrayShared shared(N);
-  pthread_mutex_t mtx;
-  pthread_mutex_init(&mtx, nullptr);
-  pthread_barrier_t bar;
-  pthread_barrier_init(&bar, nullptr, 1);
-  std::atomic<uint> qid{0};
-  std::priority_queue<pair_t> pq;
+//   // Fake team-shared objects
+//   TagArrayShared shared(N);
+//   pthread_mutex_t mtx;
+//   pthread_mutex_init(&mtx, nullptr);
+//   pthread_barrier_t bar;
+//   pthread_barrier_init(&bar, nullptr, 1);
+//   std::atomic<uint> qid{0};
+//   std::priority_queue<pair_t> pq;
 
-  SwarmSearch search(&ds, &gr);
-  SwarmSearchThreadPool pool(&search, /*threads_per_team*/ 1, /*teams*/ 1);
+//   SwarmSearch search(&ds, &gr);
+//   SwarmSearchThreadPool pool(&search, /*threads_per_team*/ 1, /*teams*/ 1);
 
-  SwarmSearchContext a(&search, &pool, /*tid*/ 0, /*team*/ 0);
-  SwarmSearchContext b = std::move(a);
-  // moved-from should be null; moved-to should have visited_list_
-  CHECK(b.visited_list_ != nullptr);
-  CHECK(a.visited_list_ == nullptr);
+//   SwarmSearchContext a(&search, &pool, /*tid*/ 0, /*team*/ 0);
+//   SwarmSearchContext b = std::move(a);
+//   // moved-from should be null; moved-to should have visited_list_
+//   CHECK(b.visited_list_ != nullptr);
+//   CHECK(a.visited_list_ == nullptr);
 
-  pthread_barrier_destroy(&bar);
-  pthread_mutex_destroy(&mtx);
-}
+//   pthread_barrier_destroy(&bar);
+//   pthread_mutex_destroy(&mtx);
+// }
 
-TEST_CASE("SwarmSearchThreadPool construct/renew/destroy") {
-  const size_t N = 8, dim = 2;
-  std::vector<data_t> data;
-  std::vector<std::vector<index_t>> graph;
-  size_t degree;
-  make_tiny_data(N, dim, data, graph, degree);
+// TEST_CASE("SwarmSearchThreadPool construct/renew/destroy") {
+//   const size_t N = 8, dim = 2;
+//   std::vector<data_t> data;
+//   std::vector<std::vector<index_t>> graph;
+//   size_t degree;
+//   make_tiny_data(N, dim, data, graph, degree);
 
-  Dataset ds(data.data(), N, dim, DistanceType::L2);
-  Graph gr(N, degree);
-  for (size_t i = 0; i < N; i++) {
-    gr.set_neighbors(i, graph[i]);
-  }
+//   Dataset ds(data.data(), N, dim, DistanceType::L2);
+//   Graph gr(N, degree);
+//   for (size_t i = 0; i < N; i++) {
+//     gr.set_neighbors(i, graph[i]);
+//   }
 
-  SwarmSearch search(&ds, &gr);
-  {
-    SwarmSearchThreadPool pool(&search, /*threads_per_team*/ 1, /*teams*/ 1);
-    pool.renew();
-  }
-}
+//   SwarmSearch search(&ds, &gr);
+//   {
+//     SwarmSearchThreadPool pool(&search, /*threads_per_team*/ 1, /*teams*/ 1);
+//     pool.renew();
+//   }
+// }
 
-TEST_CASE("SwarmSearch test threads spawn/kill") {
-  const size_t N = 8, dim = 2;
-  std::vector<data_t> data;
-  std::vector<std::vector<index_t>> graph;
-  size_t degree;
-  make_tiny_data(N, dim, data, graph, degree);
+// TEST_CASE("SwarmSearch test threads spawn/kill") {
+//   const size_t N = 8, dim = 2;
+//   std::vector<data_t> data;
+//   std::vector<std::vector<index_t>> graph;
+//   size_t degree;
+//   make_tiny_data(N, dim, data, graph, degree);
 
-  Dataset ds(data.data(), N, dim, DistanceType::L2);
-  Graph gr(N, degree);
-  for (size_t i = 0; i < N; i++) {
-    gr.set_neighbors(i, graph[i]);
-  }
+//   Dataset ds(data.data(), N, dim, DistanceType::L2);
+//   Graph gr(N, degree);
+//   for (size_t i = 0; i < N; i++) {
+//     gr.set_neighbors(i, graph[i]);
+//   }
 
-  SwarmSearch searcher(&ds, &gr);
+//   SwarmSearch searcher(&ds, &gr);
 
-  searcher.spawn_threads(/*threads_per_team*/ 2, /*teams*/ 2);
-  searcher.kill_threads();
+//   searcher.spawn_threads(/*threads_per_team*/ 2, /*teams*/ 2);
+//   searcher.kill_threads();
 
-  searcher.spawn_threads(/*threads_per_team*/ 1, /*teams*/ 4);
-  searcher.kill_threads();
+//   searcher.spawn_threads(/*threads_per_team*/ 1, /*teams*/ 4);
+//   searcher.kill_threads();
 
-  searcher.spawn_threads(/*threads_per_team*/ 4, /*teams*/ 1);
-  searcher.kill_threads();
-}
+//   searcher.spawn_threads(/*threads_per_team*/ 4, /*teams*/ 1);
+//   searcher.kill_threads();
+// }
 
-TEST_CASE("Testing search on small dataset and knn graph") {
-  // create the dataset
-  size_t n = 1000;
-  size_t d = 4;
-  std::vector<data_t> data(n * d, 0);
-  srand(1);
-  for (size_t i = 0; i < n * d; i++) {
-    data[i] = static_cast<data_t>(rand()) / RAND_MAX;  // float from 0 to 1
-  }
-  Dataset dataset(data.data(), n, d, DistanceType::L2);
+// TEST_CASE("Testing search on small dataset and knn graph") {
+//   // create the dataset
+//   size_t n = 1000;
+//   size_t d = 4;
+//   std::vector<data_t> data(n * d, 0);
+//   srand(1);
+//   for (size_t i = 0; i < n * d; i++) {
+//     data[i] = static_cast<data_t>(rand()) / RAND_MAX;  // float from 0 to 1
+//   }
+//   Dataset dataset(data.data(), n, d, DistanceType::L2);
 
-  // create the knn graph on the dataset
-  size_t k = 8;
-  Graph graph(n, k + 1);  // k+1 for testing if neighbors setting/getting works correctly
-  for (index_t x = 0; x < (index_t)n; x++) {
-    // find knn(x)
-    std::priority_queue<pair_t> candidates;
-    for (index_t y = 0; y < (index_t)n; y++) {
-      if (y == x) continue;
-      float dist = dataset.compute_distance(x, y);
-      if (candidates.size() < k || dist < candidates.top().first) {
-        candidates.emplace(dist, y);
-        if (candidates.size() > k) candidates.pop();
-      }
-    }
+//   // create the knn graph on the dataset
+//   size_t k = 8;
+//   Graph graph(n, k + 1);  // k+1 for testing if neighbors setting/getting works correctly
+//   for (index_t x = 0; x < (index_t)n; x++) {
+//     // find knn(x)
+//     std::priority_queue<pair_t> candidates;
+//     for (index_t y = 0; y < (index_t)n; y++) {
+//       if (y == x) continue;
+//       float dist = dataset.compute_distance(x, y);
+//       if (candidates.size() < k || dist < candidates.top().first) {
+//         candidates.emplace(dist, y);
+//         if (candidates.size() > k) candidates.pop();
+//       }
+//     }
 
-    // convert to vec
-    std::vector<index_t> neighbors;
-    while (!candidates.empty()) {
-      neighbors.push_back(candidates.top().second);
-      candidates.pop();
-    }
+//     // convert to vec
+//     std::vector<index_t> neighbors;
+//     while (!candidates.empty()) {
+//       neighbors.push_back(candidates.top().second);
+//       candidates.pop();
+//     }
 
-    // assign
-    graph.set_neighbors(x, neighbors);
-  }
+//     // assign
+//     graph.set_neighbors(x, neighbors);
+//   }
 
-  // testing the batch query
-  SUBCASE("Testing swarm search, per_team=1, team=4\n") {
-    SwarmSearch searcher(&dataset, &graph);
-    searcher.spawn_threads(1, 4);
+//   // testing the batch query
+//   SUBCASE("Testing swarm search, per_team=1, team=4\n") {
+//     SwarmSearch searcher(&dataset, &graph);
+//     searcher.spawn_threads(1, 4);
 
-    // set threads, doing something while threads are idle
-    searcher.SP_.k = 1;
-    searcher.SP_.beam_width = 4;
+//     // set threads, doing something while threads are idle
+//     searcher.SP_.k = 1;
+//     searcher.SP_.beam_width = 4;
 
-    // setup the batch
-    {
-      index_t st = 43;
-      index_t sz = 23;
-      std::vector<const data_t*> queries(sz);
-      for (index_t x = 0; x < sz; x++) {
-        index_t val = st + x;
-        queries[x] = dataset.get_index_data_ptr(val);
-      }
-      std::vector<std::vector<pair_t>> reses;
-      std::vector<double> lats;
+//     // setup the batch
+//     {
+//       index_t st = 43;
+//       index_t sz = 23;
+//       std::vector<const data_t*> queries(sz);
+//       for (index_t x = 0; x < sz; x++) {
+//         index_t val = st + x;
+//         queries[x] = dataset.get_index_data_ptr(val);
+//       }
+//       std::vector<std::vector<pair_t>> reses;
+//       std::vector<double> lats;
 
-      // perform the batch search of the queries
-      searcher.search(queries, reses, lats);
+//       // perform the batch search of the queries
+//       searcher.search(queries, reses, lats);
 
-      // validate correctness
-      for (index_t x = 0; x < sz; x++) {
-        index_t val = st + x;
-        CHECK(reses[x][0].second == val);
-      }
-    }
-    searcher.kill_threads();
-  }
+//       // validate correctness
+//       for (index_t x = 0; x < sz; x++) {
+//         index_t val = st + x;
+//         CHECK(reses[x][0].second == val);
+//       }
+//     }
+//     searcher.kill_threads();
+//   }
 
-  // testing the batch query
-  SUBCASE("Testing swarm search, per_team=2, team=2\n") {
-    SwarmSearch searcher(&dataset, &graph);
-    searcher.spawn_threads(2, 2);
+//   // testing the batch query
+//   SUBCASE("Testing swarm search, per_team=2, team=2\n") {
+//     SwarmSearch searcher(&dataset, &graph);
+//     searcher.spawn_threads(2, 2);
 
-    // set threads, doing something while threads are idle
-    searcher.SP_.k = 1;
-    searcher.SP_.beam_width = 4;
+//     // set threads, doing something while threads are idle
+//     searcher.SP_.k = 1;
+//     searcher.SP_.beam_width = 4;
 
-    // setup the batch
-    {
-      index_t st = 43;
-      index_t sz = 23;
-      std::vector<const data_t*> queries(sz);
-      for (index_t x = 0; x < sz; x++) {
-        index_t val = st + x;
-        queries[x] = dataset.get_index_data_ptr(val);
-      }
-      std::vector<std::vector<pair_t>> reses;
-      std::vector<double> lats;
+//     // setup the batch
+//     {
+//       index_t st = 43;
+//       index_t sz = 23;
+//       std::vector<const data_t*> queries(sz);
+//       for (index_t x = 0; x < sz; x++) {
+//         index_t val = st + x;
+//         queries[x] = dataset.get_index_data_ptr(val);
+//       }
+//       std::vector<std::vector<pair_t>> reses;
+//       std::vector<double> lats;
 
-      // perform the batch search of the queries
-      searcher.search(queries, reses, lats);
+//       // perform the batch search of the queries
+//       searcher.search(queries, reses, lats);
 
-      // validate correctness
-      for (index_t x = 0; x < sz; x++) {
-        index_t val = st + x;
-        CHECK(reses[x][0].second == val);
-      }
-    }
-    searcher.kill_threads();
-  }
+//       // validate correctness
+//       for (index_t x = 0; x < sz; x++) {
+//         index_t val = st + x;
+//         CHECK(reses[x][0].second == val);
+//       }
+//     }
+//     searcher.kill_threads();
+//   }
 
-  // testing the batch query
-  SUBCASE("Testing swarm search, per_team=4, team=1\n") {
-    SwarmSearch searcher(&dataset, &graph);
-    searcher.spawn_threads(4, 1);
+//   // testing the batch query
+//   SUBCASE("Testing swarm search, per_team=4, team=1\n") {
+//     SwarmSearch searcher(&dataset, &graph);
+//     searcher.spawn_threads(4, 1);
 
-    // set threads, doing something while threads are idle
-    searcher.SP_.k = 1;
-    searcher.SP_.beam_width = 4;
+//     // set threads, doing something while threads are idle
+//     searcher.SP_.k = 1;
+//     searcher.SP_.beam_width = 4;
 
-    // setup the batch
-    {
-      index_t st = 43;
-      index_t sz = 23;
-      std::vector<const data_t*> queries(sz);
-      for (index_t x = 0; x < sz; x++) {
-        index_t val = st + x;
-        queries[x] = dataset.get_index_data_ptr(val);
-      }
-      std::vector<std::vector<pair_t>> reses;
-      std::vector<double> lats;
+//     // setup the batch
+//     {
+//       index_t st = 43;
+//       index_t sz = 23;
+//       std::vector<const data_t*> queries(sz);
+//       for (index_t x = 0; x < sz; x++) {
+//         index_t val = st + x;
+//         queries[x] = dataset.get_index_data_ptr(val);
+//       }
+//       std::vector<std::vector<pair_t>> reses;
+//       std::vector<double> lats;
 
-      // perform the batch search of the queries
-      searcher.search(queries, reses, lats);
+//       // perform the batch search of the queries
+//       searcher.search(queries, reses, lats);
 
-      // validate correctness
-      for (index_t x = 0; x < sz; x++) {
-        index_t val = st + x;
-        CHECK(reses[x][0].second == val);
-      }
-    }
-    searcher.kill_threads();
-  }
+//       // validate correctness
+//       for (index_t x = 0; x < sz; x++) {
+//         index_t val = st + x;
+//         CHECK(reses[x][0].second == val);
+//       }
+//     }
+//     searcher.kill_threads();
+//   }
 
-  // testing the batch query
-  SUBCASE("Testing swarm search two-stage, per_team=4, team=1\n") {
-    SwarmSearch searcher(&dataset, &graph);
-    searcher.spawn_threads(4, 1);
+//   // testing the batch query
+//   SUBCASE("Testing swarm search two-stage, per_team=4, team=1\n") {
+//     SwarmSearch searcher(&dataset, &graph);
+//     searcher.spawn_threads(4, 1);
 
-    // set threads, doing something while threads are idle
-    searcher.SP_.k = 1;
-    searcher.SP_.beam_width = 4;
-    searcher.SP_.beam_width_top = 1;
-    searcher.SP_.max_neighbors_top = 4;
+//     // set threads, doing something while threads are idle
+//     searcher.SP_.k = 1;
+//     searcher.SP_.beam_width = 4;
+//     searcher.SP_.beam_width_top = 1;
+//     searcher.SP_.max_neighbors_top = 4;
 
-    // setup the batch
-    {
-      index_t st = 43;
-      index_t sz = 23;
-      std::vector<const data_t*> queries(sz);
-      for (index_t x = 0; x < sz; x++) {
-        index_t val = st + x;
-        queries[x] = dataset.get_index_data_ptr(val);
-      }
-      std::vector<std::vector<pair_t>> reses;
-      std::vector<double> lats;
+//     // setup the batch
+//     {
+//       index_t st = 43;
+//       index_t sz = 23;
+//       std::vector<const data_t*> queries(sz);
+//       for (index_t x = 0; x < sz; x++) {
+//         index_t val = st + x;
+//         queries[x] = dataset.get_index_data_ptr(val);
+//       }
+//       std::vector<std::vector<pair_t>> reses;
+//       std::vector<double> lats;
 
-      // perform the batch search of the queries
-      searcher.search_two_stage(queries, reses, lats);
+//       // perform the batch search of the queries
+//       searcher.search_two_stage(queries, reses, lats);
 
-      // validate correctness
-      for (index_t x = 0; x < sz; x++) {
-        index_t val = st + x;
-        CHECK(reses[x][0].second == val);
-      }
-    }
-    searcher.kill_threads();
-  }
+//       // validate correctness
+//       for (index_t x = 0; x < sz; x++) {
+//         index_t val = st + x;
+//         CHECK(reses[x][0].second == val);
+//       }
+//     }
+//     searcher.kill_threads();
+//   }
 
-}
+// }

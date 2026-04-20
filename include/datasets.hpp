@@ -80,12 +80,15 @@ enum struct DatasetName {
   // DEEP1M,
   DEEP10M,
   DEEP100M,
+  DEEP1B,
   // SIFT1M,
   SIFT10M,
   SIFT100M,
+  SIFT1B,
   MSSPACEV1M,
   MSSPACEV10M,
   MSSPACEV100M,
+  MSSPACEV1B,
   TEXT2IMAGE1M,
   TEXT2IMAGE10M,
   TEXT2IMAGE100M,
@@ -105,16 +108,22 @@ inline std::string to_string(DatasetName val) {
       return "DEEP10M";
     case DatasetName::DEEP100M:
       return "DEEP100M";
+    case DatasetName::DEEP1B:
+      return "DEEP1B";
     case DatasetName::SIFT10M:
       return "SIFT10M";
     case DatasetName::SIFT100M:
       return "SIFT100M";
+    case DatasetName::SIFT1B:
+      return "SIFT1B";
     case DatasetName::MSSPACEV1M:
       return "MSSPACEV1M";
     case DatasetName::MSSPACEV10M:
       return "MSSPACEV10M";
     case DatasetName::MSSPACEV100M:
       return "MSSPACEV100M";
+    case DatasetName::MSSPACEV1B:
+      return "MSSPACEV1B";
     case DatasetName::TEXT2IMAGE1M:
       return "TEXT2IMAGE1M";
     case DatasetName::TEXT2IMAGE10M:
@@ -146,16 +155,22 @@ inline DatasetName to_DatasetName(const std::string& str) {
     return DatasetName::DEEP10M;
   } else if (str == "DEEP100M") {
     return DatasetName::DEEP100M;
+  } else if (str == "DEEP1B") {
+    return DatasetName::DEEP1B;
   } else if (str == "SIFT10M") {
     return DatasetName::SIFT10M;
   } else if (str == "SIFT100M") {
     return DatasetName::SIFT100M;
+  } else if (str == "SIFT1B") {
+    return DatasetName::SIFT1B;
   } else if (str == "MSSPACEV1M") {
     return DatasetName::MSSPACEV1M;
   } else if (str == "MSSPACEV10M") {
     return DatasetName::MSSPACEV10M;
   } else if (str == "MSSPACEV100M") {
     return DatasetName::MSSPACEV100M;
+  } else if (str == "MSSPACEV1B") {
+    return DatasetName::MSSPACEV1B;
   } else if (str == "TEXT2IMAGE1M") {
     return DatasetName::TEXT2IMAGE1M;
   } else if (str == "TEXT2IMAGE10M") {
@@ -266,6 +281,12 @@ class Dataset {
       dataset_size_ = 100'000'000;
       dimension_ = 96;
       load_file_fbin(path, data_, dataset_size_, dimension_);
+    } else if (dataset_name_ == DatasetName::DEEP1B) {
+      // base.1B.fbin
+      distance_type_ = DistanceType::L2;
+      dataset_size_ = 1'000'000'000;
+      dimension_ = 96;
+      load_file_fbin(path, data_, dataset_size_, dimension_);
     }
     /* SIFT/BIGANN: 128D */
     else if (dataset_name_ == DatasetName::SIFT10M) {
@@ -278,6 +299,12 @@ class Dataset {
       // base.1B.u8bin.crop_nb_100000000
       distance_type_ = DistanceType::L2;
       dataset_size_ = 100'000'000;
+      dimension_ = 128;
+      load_file_u8bin(path, data_, dataset_size_, dimension_);
+    } else if (dataset_name_ == DatasetName::SIFT1B) {
+      // base.1B.u8bin
+      distance_type_ = DistanceType::L2;
+      dataset_size_ = 1'000'000'000;
       dimension_ = 128;
       load_file_u8bin(path, data_, dataset_size_, dimension_);
     }
@@ -298,6 +325,12 @@ class Dataset {
       // spacev1b_base.i8bin.crop_nb_100000000
       distance_type_ = DistanceType::L2;
       dataset_size_ = 100'000'000;
+      dimension_ = 100;
+      load_file_i8bin(path, data_, dataset_size_, dimension_);
+    } else if (dataset_name_ == DatasetName::MSSPACEV1B) {
+      // spacev1b_base.i8bin
+      distance_type_ = DistanceType::L2;
+      dataset_size_ = 1'000'000'000;
       dimension_ = 100;
       load_file_i8bin(path, data_, dataset_size_, dimension_);
     }
@@ -396,6 +429,10 @@ class Dataset {
       // query.public.10K.fbin and deep-100M
       num_queries_ = 0;
       load_file_fbin(path, queries_, num_queries_, dimension_);
+    } else if (dataset_name_ == DatasetName::DEEP1B) {
+      // query.public.10K.fbin and deep_new_groundtruth.public.10K.bin
+      num_queries_ = 0;
+      load_file_fbin(path, queries_, num_queries_, dimension_);
     }
     /* SIFT: 128D */
     else if (dataset_name_ == DatasetName::SIFT10M) {
@@ -404,6 +441,10 @@ class Dataset {
       load_file_u8bin(path, queries_, num_queries_, dimension_);
     } else if (dataset_name_ == DatasetName::SIFT100M) {
       // query.public.10K.u8bin and bigann-100M
+      num_queries_ = 0;
+      load_file_u8bin(path, queries_, num_queries_, dimension_);
+    } else if (dataset_name_ == DatasetName::SIFT1B) {
+      // query.public.10K.u8bin and GT.public.1B.ibin
       num_queries_ = 0;
       load_file_u8bin(path, queries_, num_queries_, dimension_);
     }
@@ -418,6 +459,10 @@ class Dataset {
       load_file_i8bin(path, queries_, num_queries_, dimension_);
     } else if (dataset_name_ == DatasetName::MSSPACEV100M) {
       // query.i8bin and msspacev-gt-100M
+      num_queries_ = 0;
+      load_file_i8bin(path, queries_, num_queries_, dimension_);
+    } else if (dataset_name_ == DatasetName::MSSPACEV1B) {
+      // query.i8bin and public_query_gt100.bin
       num_queries_ = 0;
       load_file_i8bin(path, queries_, num_queries_, dimension_);
     }

@@ -361,8 +361,9 @@ void load_graph_parlayann(std::string path, uint*& graph, size_t& num_rows, size
   try {
     graph = new uint[num_rows * num_cols];
   } catch (const std::bad_alloc& e) {
-    throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(num_rows * num_cols * sizeof(uint)));
+    throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(num_rows * num_cols * sizeof(uint32_t)));
   }
+  memset(graph, 0, num_rows * num_cols * sizeof(uint32_t)); // initialize as zeros
 
   /* read the degree for each node (parlayann style) */
   std::vector<uint32_t> vec_degree(num_rows);
