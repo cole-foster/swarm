@@ -18,6 +18,7 @@
 #include <sstream>
 #include <typeinfo>
 #include <unordered_set>
+#include <type_traits>
 #include <vector>
 
 namespace datasets {
@@ -860,19 +861,25 @@ void load_file_fbin(std::string path, data_t*& data, size_t& dataset_size, size_
   }
 
   // Try to allocate space
+  const size_t total_elements = dataset_size * dimension;
   try {
-    data = new data_t[dataset_size * dimension];
+    data = new data_t[total_elements];
   } catch (const std::bad_alloc& e) {
     throw std::runtime_error("Allocation failed, num_bytes = " +
                              std::to_string(dataset_size * dimension * sizeof(data_t)));
   }
 
-  // Read all the vectors, converting float to data_t
-  std::vector<float> temp_vec(dimension);
-  for (size_t i = 0; i < dataset_size; ++i) {
-    input_file.read(reinterpret_cast<char*>(temp_vec.data()), dimension * sizeof(float));
-    for (size_t d = 0; d < dimension; d++) {
-      data[i * dimension + d] = static_cast<data_t>(temp_vec[d]);
+  /* read the data from memory */
+  if constexpr (std::is_same_v<data_t, float> == false) {
+    delete[] data;
+    data = nullptr;
+    throw std::runtime_error("Only can load fbin to float currently: " + path);
+  } else {
+    input_file.read(reinterpret_cast<char*>(data), total_elements * sizeof(float));
+    if (!input_file) {
+      delete[] data;
+      data = nullptr;
+      throw std::runtime_error("Failed while reading payload from: " + path);
     }
   }
 

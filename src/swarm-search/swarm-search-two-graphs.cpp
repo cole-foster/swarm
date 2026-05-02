@@ -33,7 +33,7 @@ void SwarmSearch::search_two_graphs(const std::vector<const data_t*>& queries,
 void* thread_main_two_graphs(void* arg) {
 
   /* init search context */
-  SwarmSearchContext& ctx = *reinterpret_cast<SwarmSearchContext*>(arg);
+  ThreadContext& ctx = *reinterpret_cast<ThreadContext*>(arg);
   const SwarmSearch& searcher = *ctx.searcher_;
   const SwarmSearchParams& SP = searcher.get_search_params();
 
@@ -46,7 +46,7 @@ void* thread_main_two_graphs(void* arg) {
   std::chrono::time_point<std::chrono::high_resolution_clock> tStart, tEnd;
 
   /* init pool context */
-  SwarmSearchThreadPool& pool = *ctx.thread_pool_;
+  ThreadPool& pool = *ctx.thread_pool_;
   std::atomic<uint>& query_id = pool.team_query_id_[team_id];
   pthread_mutex_t* mutex = &pool.team_mutex_[team_id];
   pthread_barrier_t* barrier = &pool.team_barrier_[team_id];
@@ -125,13 +125,11 @@ void* thread_main_two_graphs(void* arg) {
     if (SP.type_list == 0) {
       candidates = searcher.swarm_search_visited_((*pool.queries_)[q], candidates, visited_list, team_list);
     } else if (SP.type_list == 1) {
-      candidates = searcher.swarm_search_beam_((*pool.queries_)[q], candidates, visited_list, team_list);
-    } else if (SP.type_list == 2) {
       candidates = searcher.swarm_search_explored_((*pool.queries_)[q], candidates, visited_list, team_list);
-    } else if (SP.type_list == 3) {
+    } else if (SP.type_list == 2) {
       candidates = searcher.swarm_search_independent_((*pool.queries_)[q], candidates, visited_list, team_list);
     } else {
-      throw std::runtime_error("Error: bad option for type_list given (0-3 only)\n");
+      throw std::runtime_error("Error: bad option for type_list given (0-2 only)\n");
     }
 
     // merge the queues

@@ -8,6 +8,9 @@
 #include <filesystem>
 #include <string>
 #include <vector>
+#include <chrono>
+#include <iomanip>
+#include <sstream>
 
 namespace helper {
 
@@ -29,7 +32,7 @@ struct Results {
 
   Results() {};
   Results(const std::string& dataset_name1, size_t k1, double target_recall1, const std::string& index_name1, 
-        const std::string& search_name1) {
+        const std::string& search_name1, const std::string& extra1="") {
 
     dataset_name = dataset_name1;
     k = k1;
@@ -37,8 +40,30 @@ struct Results {
     index_name = index_name1;
     search_name = search_name1;
     file_path = dataset_name + "-k-" + std::to_string(k) + "-r-" + std::to_string(target_recall) 
-        + "_" + index_name + "_" + search_name + ".csv"; 
+        + "_" + index_name + "_" + search_name;
+    if (extra1 != "") {
+      file_path = file_path + "_" + extra1; 
+    }
+    file_path += "_" + current_timestamp();
+    file_path += ".csv";
   };
+
+  /* get timestamp for unique files */
+  static std::string current_timestamp() {
+    auto now = std::chrono::system_clock::now();
+    std::time_t t = std::chrono::system_clock::to_time_t(now);
+
+    std::tm tm{};
+  #ifdef _WIN32
+    localtime_s(&tm, &t);
+  #else
+    localtime_r(&t, &tm);
+  #endif
+
+    std::ostringstream oss;
+    oss << std::put_time(&tm, "%Y-%m-%d_%H-%M-%S");
+    return oss.str();
+  }
 
   std::string save_dir = ""; // change if desired
 
@@ -46,9 +71,12 @@ struct Results {
   std::vector<double> latencies;
 
   // metrics
+  double latency_1 = 0.0;
+  double latency_5 = 0.0;
+  double latency_10 = 0.0;
+  double latency_25 = 0.0;
   double latency_50 = 0.0;
   double latency_75 = 0.0;
-  double latency_80 = 0.0;
   double latency_90 = 0.0;
   double latency_95 = 0.0;
   double latency_99 = 0.0;
@@ -56,12 +84,17 @@ struct Results {
   double ave_recall = 0.0;
   double ave_distances = 0.0;
   double ave_hops = 0.0;
+  double ave_distances_top = 0.0;
+  double ave_hops_top = 0.0;
 
   // compute latency percentiles
   void compute_latency_percentiles() {
+    latency_1 = percentile(latencies, 1.0);
+    latency_5 = percentile(latencies, 5.0);
+    latency_10 = percentile(latencies, 10.0);
+    latency_25 = percentile(latencies, 25.0);
     latency_50 = percentile(latencies, 50.0);
     latency_75 = percentile(latencies, 75.0);
-    latency_80 = percentile(latencies, 80.0);
     latency_90 = percentile(latencies, 90.0);
     latency_95 = percentile(latencies, 95.0);
     latency_99 = percentile(latencies, 99.0);
@@ -77,8 +110,8 @@ struct Results {
     std::ofstream out(file_path, std::ios::out);
     if (!out.is_open()) throw std::runtime_error("results init path not working");
     std::string header = std::string("Dataset, T, k, target_recall, index, search, search_params_id,")
-                + std::string("recall, throughput, distances, hops, latency_50, latency_75, latency_80, latency_90,")
-                + std::string("latency_95, latency_99");
+                + std::string("recall, throughput, distances, hops, latency, ")
+                + std::string("latency_1; latency_5; latency_10; latency_25; latency_50; latency_75; latency_90; latency_95; latency_99");
     out << header << "\n";
     return header;
   }
@@ -92,8 +125,32 @@ struct Results {
         << std::fixed << std::setprecision(6) << target_recall << "," 
         << index_name << "," << search_name << "," << search_params_id << ","
         << ave_recall << "," << throughput << "," << ave_distances << "," << ave_hops << "," 
-        << latency_50 << "," << latency_75 << "," << latency_80 << "," 
-        << latency_90 << "," << latency_95 << "," << latency_99;
+        << latency_50 << "," 
+        << latency_1 << ";" << latency_5 << ";" << latency_10 << ";" 
+        << latency_25 << ";" << latency_50 << ";" << latency_75 << ";" 
+        << latency_90 << ";" << latency_95 << ";" << latency_99;
+    std::string row_str = oss.str();
+
+    // save to file
+    std::ofstream out(file_path, std::ios::app);
+    if (!out.is_open()) throw std::runtime_error("results save path not working");
+    out << row_str << "\n";
+    return row_str;
+  }
+
+  std::string save_results_row_2stage(std::string search_params_id) {
+
+    // create string for the row
+    std::ostringstream oss;
+    oss << dataset_name << "," << latencies.size() << "," << k << ","
+        << std::fixed << std::setprecision(6) << target_recall << "," 
+        << index_name << "," << search_name << "," << search_params_id << ","
+        << ave_recall << "," << throughput << "," << ave_distances << "," << ave_hops << "," 
+        << latency_50 << "," 
+        << latency_1 << ";" << latency_5 << ";" << latency_10 << ";" 
+        << latency_25 << ";" << latency_50 << ";" << latency_75 << ";" 
+        << latency_90 << ";" << latency_95 << ";" << latency_99 << ","
+        << ave_distances_top << "," << ave_hops_top;
     std::string row_str = oss.str();
 
     // save to file
@@ -120,7 +177,6 @@ struct Results {
     return sorted[lo] * (1.0 - alpha) + sorted[hi] * alpha;
   }
 };
-
 
 
 // MARK: OPT

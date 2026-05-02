@@ -22,28 +22,27 @@
 namespace swarm {
 
 // declare the three classes for references
-struct SwarmSearchContext;
-struct SwarmSearchThreadPool;
+struct ThreadContext;
+struct ThreadPool;
 class SwarmSearch;
 
 // MARK: CONTEXT
 // Per-thread struct to hold data, persistent across searches
-struct SwarmSearchContext {
+struct ThreadContext {
   const SwarmSearch* searcher_{nullptr};         // non-owning
-  SwarmSearchThreadPool* thread_pool_{nullptr};  // non-owning
-
+  ThreadPool* thread_pool_{nullptr};  // non-owning
   // per-thread variables
   size_t thread_id_{0};
   size_t team_id_{0};
   size_t num_threads_per_team_{1};
   TagArray* visited_list_{nullptr};  // owning
 
-  SwarmSearchContext(const SwarmSearch* searcher, SwarmSearchThreadPool* thread_pool, size_t thread_id, size_t team_id);
+  ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool, size_t thread_id, size_t team_id);
 
   // Delete to prevent copying the visited list, but the constructors need to be moveable, for vector reserve()
-  SwarmSearchContext(const SwarmSearchContext&) = delete;
-  SwarmSearchContext& operator=(const SwarmSearchContext&) = delete;
-  SwarmSearchContext(SwarmSearchContext&& other) noexcept
+  ThreadContext(const ThreadContext&) = delete;
+  ThreadContext& operator=(const ThreadContext&) = delete;
+  ThreadContext(ThreadContext&& other) noexcept
       : searcher_(other.searcher_),
         thread_pool_(other.thread_pool_),
         thread_id_(other.thread_id_),
@@ -55,7 +54,7 @@ struct SwarmSearchContext {
     other.team_id_ = 0;
     other.visited_list_ = nullptr;
   }
-  SwarmSearchContext& operator=(SwarmSearchContext&& other) noexcept {
+  ThreadContext& operator=(ThreadContext&& other) noexcept {
     if (this != &other) {
       if (visited_list_) delete visited_list_;
       searcher_ = other.searcher_;
@@ -71,19 +70,32 @@ struct SwarmSearchContext {
     }
     return *this;
   }
-  ~SwarmSearchContext() {
+  ~ThreadContext() {
     if (visited_list_) delete visited_list_;
   }
-};  // struct SwarmSearchContext
+
+  // some stats
+#ifdef _RECORD_THREAD_STATS
+  std::vector<size_t> thread_hops;
+  std::vector<size_t> thread_distances;
+  std::vector<std::chrono::time_point<std::chrono::steady_clock>> thread_time_start;
+  std::vector<std::chrono::time_point<std::chrono::steady_clock>> thread_time_init;
+  std::vector<std::chrono::time_point<std::chrono::steady_clock>> thread_time_search;
+  std::vector<std::chrono::time_point<std::chrono::steady_clock>> thread_time_update;
+  std::vector<std::chrono::time_point<std::chrono::steady_clock>> thread_time_barrier;
+  std::vector<std::chrono::time_point<std::chrono::steady_clock>> thread_time_finish;
+#endif
+
+};  // struct ThreadContext
 
 // MARK: POOL
 // Thread pool, each thread can handle a beam search for a query (in parallel)
-struct SwarmSearchThreadPool {
+struct ThreadPool {
   const SwarmSearch* searcher_{nullptr};  // non-owning, cannot be changed
 
-  SwarmSearchThreadPool() = delete;
-  SwarmSearchThreadPool(const SwarmSearch* searcher, size_t num_threads_per_team, size_t num_teams);
-  ~SwarmSearchThreadPool();
+  ThreadPool() = delete;
+  ThreadPool(const SwarmSearch* searcher, size_t num_threads_per_team, size_t num_teams);
+  ~ThreadPool();
   void renew();
 
   // worker function signature for pthread entry points
@@ -96,15 +108,17 @@ struct SwarmSearchThreadPool {
   size_t num_threads_per_team_{0};
   size_t num_teams_{0};
   std::vector<pthread_t> threads_{};
-  std::vector<SwarmSearchContext> thread_info_{};
+  std::vector<ThreadContext> thread_info_{};
 
   // the team variables
   std::vector<pthread_mutex_t> team_mutex_{};
   std::vector<pthread_barrier_t> team_barrier_{};
   std::vector<TagArrayShared*> team_list_{};
+  std::vector<TagArrayShared*> team_list_top_{};
   std::atomic<uint> team_query_id_[MAX_CORES];
   std::vector<Beam> team_beam_{};
   std::atomic<uint> team_tally_[MAX_CORES];
+  std::atomic<uint> team_tally_top_[MAX_CORES];
 
   // query data
   uint num_queries_{0};
@@ -113,7 +127,8 @@ struct SwarmSearchThreadPool {
   std::vector<std::vector<pair_t>>* results_{};
   std::vector<double>* latencies_{};
 
-};  // struct SwarmSearchThreadPool
+};  // struct ThreadPool
+
 
 // MARK: PARAMS
 /**
@@ -140,7 +155,7 @@ struct SwarmSearchParams {
 
   /* search variations */
   int type_starts {1};    // 0: no redistribution, 1: redistribute all nodes evenly, 2: redistribute closest nodes
-  int type_list {0};    // 0: visited list, 1: beam list, 2: explored list, 3: independent
+  int type_list {0};    // 0: visited list, 1: explored list, 2: independent
   int type_edges {0};     // 0: closest, 1: furthest, 2: random
 
   /* testing */
@@ -184,18 +199,20 @@ class SwarmSearch {
   bool check_termination_(size_t beam_position) const;
   bool check_termination_(size_t beam_position, std::atomic<uint>& tally, bool& flag_tallied) const;
   bool check_termination_sparse_(size_t beam_position) const;
+  bool check_termination_sparse_(size_t beam_position, std::atomic<uint>& tally, bool& flag_tallied) const;
   bool check_termination_top_(size_t beam_position) const;
 
   /* bottom layer search functions, 0: visited, 1: beam, 2: explored, 3: independent */
-  Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list, std::atomic<uint>& tally) const;
+  Beam swarm_search_visited_(const data_t* query, Beam& beam, ThreadContext& ctx) const;
+  // Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list, std::atomic<uint>& tally) const;
   Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
-  Beam swarm_search_beam_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
   Beam swarm_search_explored_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
   Beam swarm_search_independent_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
 
   /* swarm search over a sampled version of the graph */
   // Beam swarm_search_top_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list,
   //                        std::atomic<uint>& tally) const;
+  Beam swarm_search_sparse_(const data_t* query, Beam& beam, ThreadContext& ctx) const;
   Beam swarm_search_sparse_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
   Beam swarm_search_top_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
 
@@ -326,6 +343,9 @@ class SwarmSearch {
   }
   void remove_no_query() { metrics_per_query = false; }
 
+  // metrics: per-thread stats
+  void process_metrics(size_t print_queries = 0);
+
   // #ifdef _RECORD_REDUNDANCY
   mutable std::unordered_set<index_t> metrics_list_explored_{};
   mutable std::unordered_set<index_t> metrics_list_visited_{};
@@ -380,7 +400,7 @@ class SwarmSearch {
   size_t num_threads_per_team_{0};
   size_t num_teams_{0};
   size_t num_threads_ = 1;
-  SwarmSearchThreadPool* thread_pool_{nullptr};
+  ThreadPool* thread_pool_{nullptr};
 
 };  // class SwarmSearch
 

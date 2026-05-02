@@ -89,25 +89,19 @@ int main(int argc, char** argv) {
   
   /* swarm options */
   std::vector<size_t> vec_num_threads_per_team = {1};
-  app.add_option("-m,--num_threads", vec_num_threads_per_team, "vec num_threads_per_team");
+  app.add_option("-w,--num_workers", vec_num_threads_per_team, "number of worker threads per team");
   std::vector<size_t> vec_num_teams = {32};
   app.add_option("-t,--num_teams", vec_num_teams, "vec num_teams");
+  std::vector<size_t> vec_beam_width = {};
+  app.add_option("--beams", vec_beam_width, "vec for beam_width, no optimization");
   size_t beam_width = 4;
   app.add_option("-b", beam_width, "beam_width");
+
+  /* termination condition */
   size_t max_beam_width = 128;
   app.add_option("-B", max_beam_width, "max_beam_width");
-  std::vector<size_t> vec_max_tally = {1};
+  std::vector<size_t> vec_max_tally = {0};
   app.add_option("-M", vec_max_tally, "vec_max_tally");
-
-  /* top layer search options */
-  std::vector<size_t> vec_beam_width_top = {1};
-  app.add_option("--b_top", vec_beam_width_top, "vec_max_tally");
-  std::vector<size_t> vec_max_neighbors_top = {1};
-  app.add_option("--d_top", vec_max_neighbors_top, "vec_max_tally");
-  std::vector<size_t> vec_max_steps_top = {1};
-  app.add_option("--s_top", vec_max_steps_top, "vec_max_tally");
-  int type_starts = 0;
-  app.add_option("--type_starts", type_starts, "type_starts");
   CLI11_PARSE(app, argc, argv);
 
   printf("Given the Command Line Arguments:\n");
@@ -166,29 +160,18 @@ int main(int argc, char** argv) {
 
   /* prep the search-time parameters */
   engine.SP->k = k;
-  // engine.SP->beam_width = beam_width;
-  // engine.SP->max_beam_width = max_beam_width;
-  // engine.SP->max_tally = max_tally;
-
-
-  /* top layer search */
-  engine.SP->search_top = true;
-  engine.SP->k_top = k;
-  engine.SP->type_starts = type_starts;
-  // engine.SP->beam_width_top = beam_width_top;
-  // engine.SP->max_neighbors_top = max_neighbors_top;
-  // engine.SP->max_steps_top = max_steps_top;
-
+  // engine.SP->beam_width = beam_width; // loop through
+  // engine.SP->max_beam_width = max_beam_width; // loop through
+  // engine.SP->max_tally = max_tally; // loop through
 
   // MARK: EVAL
   /* setup the evaluation lambda function */
   auto eval_recall = [&engine](size_t beam_width) {
     engine.reset();
     engine.SP->beam_width = beam_width;
-    if (beam_width >= 128) {
-      engine.SP->max_beam_width = beam_width;
-    } else {
-      engine.SP->max_beam_width = 2* beam_width;
+    engine.SP->max_beam_width = 64;
+    if (engine.SP->beam_width >= 32) {
+      engine.SP->max_beam_width = 2 * beam_width;
     }
 
     /* prep the queries */
@@ -203,7 +186,7 @@ int main(int argc, char** argv) {
 
     /* perform the search */
     auto tStart = std::chrono::high_resolution_clock::now();
-    engine.searcher->search_two_stage(queries, engine.vec_results, engine.vec_latencies);
+    engine.searcher->search(queries, engine.vec_results, engine.vec_latencies);
     auto tEnd = std::chrono::high_resolution_clock::now();
 
     /* record metrics */
@@ -226,60 +209,68 @@ int main(int argc, char** argv) {
   printf("Type List: %d\n", engine.SP->type_list);
 
   /* prep the results saver */
-  for (auto target_recall : vec_target_recall) {
-    printf("Target Recall: %.4f\n", target_recall);
+  double target_recall = vec_target_recall[0];
+  {
+    bool flag_opt = true;
+    size_t num_iters = std::min(vec_max_tally.size(), std::min(vec_num_threads_per_team.size(), vec_num_teams.size()));
+    if (vec_beam_width.size() == num_iters) {
+      printf("Optimization: off. Running with given beam widths\n");
+      flag_opt = false;
+    } else {
+      printf("Optimization: on. \n");
+      printf("Target Recall: %.4f\n", target_recall);
+    }
 
     /* prepare results saver */
     std::string graph_path_name = helper::filename_stem(graph_path);
-    helper::Results results(dataset_name, k, target_recall, graph_path_name, "SWARM-2STAGE"); 
+    helper::Results results(dataset_name, k, target_recall, graph_path_name, "SWARM-TERM","term"); 
     auto header_str = results.init_results_file(out_directory);
     printf("%s\n", header_str.c_str());
     fflush(stdout);
-    size_t num_iters = std::min(vec_max_tally.size(), std::min(vec_num_threads_per_team.size(), vec_num_teams.size()));
     for (size_t ii = 0; ii < num_iters; ii++) {
+
       engine.num_threads_per_team = vec_num_threads_per_team[ii];
       engine.num_teams = vec_num_teams[ii];
       engine.SP->max_tally = vec_max_tally[ii];
-      engine.SP->beam_width_top = vec_beam_width_top[ii];
-      engine.SP->max_neighbors_top = vec_max_neighbors_top[ii];
-      engine.SP->max_steps_top = vec_max_steps_top[ii];
-      if (engine.SP->max_neighbors_top <= 0) {
-        engine.SP->search_top = false;
-      } else {
-        engine.SP->search_top = true;
-      }
-
-
       searcher.spawn_threads(engine.num_threads_per_team, engine.num_teams);
 
       /* eval and output stats , two tries*/
-      beam_width = helper::optimize_V(eval_recall, target_recall, beam_width, 1, 4096);
-
-      /* eval and output stats , two tries*/
-      if (eval_recall(beam_width) < target_recall) {
-        eval_recall(beam_width);
+      if (flag_opt) {
+        beam_width = helper::optimize_V(eval_recall, target_recall, beam_width, 1, 10000);
+      } else {
+        beam_width = vec_beam_width[ii];
       }
-      eval_recall(beam_width);
-      eval_recall(beam_width);
 
-      // copying to results struct
-      results.latencies = engine.vec_latencies;
-      results.compute_latency_percentiles();
-      results.ave_recall = engine.ave_recall;
-      results.throughput = engine.throughput;
-      results.ave_distances = engine.ave_distances;
-      results.ave_hops = engine.ave_hops;
+      // opt until reaches desired recall
+      size_t b_final = beam_width;
+      while (eval_recall(b_final) < target_recall) {
+        b_final++;
+      }
+      // searcher.process_metrics(10);
 
-      // making unique search identifier
-      std::string search_params_id = std::string("SWARM")
-                  + "-w-" + std::to_string(engine.num_threads_per_team) 
-                  + "-t-" + std::to_string(engine.num_teams)
-                  + "-b-" + std::to_string(engine.SP->beam_width)
-                  + "-B-" + std::to_string(engine.SP->max_beam_width)
-                  + "-M-" + std::to_string(engine.SP->max_tally);
-      auto row_str = results.save_results_row(search_params_id);
-      printf("%s\n", row_str.c_str());
-      fflush(stdout);
+      /* eval and output stats, three times */
+      for (int j = 0; j < 1; j++) {
+        eval_recall(b_final);
+
+        // copying to results struct
+        results.latencies = engine.vec_latencies;
+        results.compute_latency_percentiles();
+        results.ave_recall = engine.ave_recall;
+        results.throughput = engine.throughput;
+        results.ave_distances = engine.ave_distances;
+        results.ave_hops = engine.ave_hops;
+
+        // making unique search identifier
+        std::string search_params_id = std::string("SWARM-TERM")
+                    + "-w-" + std::to_string(engine.num_threads_per_team) 
+                    + "-t-" + std::to_string(engine.num_teams)
+                    + "-b-" + std::to_string(engine.SP->beam_width)
+                    + "-B-" + std::to_string(engine.SP->max_beam_width)
+                    + "-M-" + std::to_string(engine.SP->max_tally);
+        auto row_str = results.save_results_row(search_params_id);
+        printf("%s\n", row_str.c_str());
+        fflush(stdout);
+      }
       searcher.kill_threads();
     }
   }

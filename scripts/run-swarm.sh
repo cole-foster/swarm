@@ -1,7 +1,17 @@
+#!/bin/bash
+#SBATCH -J eval-large
+#SBATCH -o slurms/slurm-%j.out
+#SBATCH -p batch
+#SBATCH --account=carney-bkimia-condo
+#SBATCH -N 1
+#SBATCH -n 24
+#SBATCH --mem=750GB
+#SBATCH -t 24:00:00
+
 # Cole Foster
-DATA_DIR="/jobtmp/cfoste18/datasets/"
+DATA_DIR="/users/cfoste18/data/cfoste18/datasets/"
 GRAPH_DIR="/users/cfoste18/data/cfoste18/swarm/graphs/"
-RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/4-18/"
+RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/"
 LOG_DIR="/users/cfoste18/data/cfoste18/swarm/logs/"
 
 # ================================== DATASETS =====================================================
@@ -107,97 +117,79 @@ GT_YFCC100M="${DATA_DIR}YFCC100MImages/yfcc100m_query_gt100.bin"
 cd /users/cfoste18/data/cfoste18/swarm/swarm/build/scripts
 
 
+# CONSTANT PARAMS
+RECALL_VEC=(0.95 0.99 0.995)
+WORKERS_VEC=(1 2 4 8 16 32)
+TEAM_VEC=(32 16 8 4 2 1)
+TALLY_VEC=(0 0 0 0 0 0)
+# TALLY_VEC=(0 0 4 7 13 0) # 80% consensus
+
+# WORKERS_VEC=(1 2 3 4 6 8 12 24)
+# TEAM_VEC=(24 12 8 6 4 3 2 1)
+# TALLY_VEC=(0 0 0 0 0 0 0 0) # 80% consensus
 
 # #-----------------------------------------------------------------------------------------------------------------------
 # # MARK: DEEP
-# DATASET_NAME="DEEP10M"
+# DATASET_NAME="DEEP100M"
 # echo "========================================================="
 # echo "__________ RUNNING FOR DATASET=${DATASET_NAME} __________"
 # echo "========================================================="
-# DATASET_PATH=$DATASET_DEEP10M
-# QUERY_PATH=$QUERY_DEEP10M
-# GT_PATH=$GT_DEEP10M
-
-# GRAPH_NAME="VAMANA"
-# echo "========================================================="
-# echo "___________ RUNNING FOR ${GRAPH_NAME} GRAPH _____________"
-# echo "========================================================="
-
-# # SETUP TESTS
-# # RECALL_VEC=(0.90 0.95 0.99 0.995)
-# RECALL_VEC=(0.90)
-# WORKERS_VEC=(1 2 4 8 16 32)
-# TEAM_VEC=(32 16 8 4 2 1)
-# OUT="${LOG_DIR}swarm-barebones-${DATASET_NAME}.log"
+# DATASET_PATH=$DATASET_DEEP100M
+# QUERY_PATH=$QUERY_DEEP100M
+# GT_PATH=$GT_DEEP100M
+# OUT="${LOG_DIR}swarm-${DATASET_NAME}.log"
 
 # # run it 
-# GRAPH_PATH="${GRAPH_DIR}DEEP10M-Vamana-R-64-L-128-a-1.05-two_pass-1.graph"
-# # GRAPH_PATH="${GRAPH_DIR}DEEP100M-Vamana-R-64-L-128-a-1.05-two_pass-1.graph"
+# GRAPH_NAME="VAMANA"
+# # GRAPH_PATH="${GRAPH_DIR}DEEP10M-Vamana-R-64-L-128-a-1.05-two_pass-1.graph"
+# GRAPH_PATH="${GRAPH_DIR}DEEP100M-Vamana-R-64-L-128-a-1.05-two_pass-1.graph"
 # # GRAPH_PATH="${GRAPH_DIR}DEEP1B-Vamana-R-64-L-128-a-1.05-two_pass-1.graph"
 # ./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
-#   --gn $GRAPH_NAME -G $GRAPH_PATH  \
-#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" \
+#   --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-BAREBONES" \
+#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
 #   -o $RESULTS_DIR 2>&1 | tee -a $OUT
 
 # # -----------------------------------------------------------------------------------------------------------------------
 # # MARK: SIFT
-# DATASET_NAME="SIFT10M"
+# DATASET_NAME="SIFT100M"
 # echo "========================================================="
 # echo "__________ RUNNING FOR DATASET=${DATASET_NAME} __________"
 # echo "========================================================="
-# DATASET_PATH=$DATASET_SIFT10M
-# QUERY_PATH=$QUERY_SIFT10M
-# GT_PATH=$GT_SIFT10M
-
-# GRAPH_NAME="VAMANA"
-# echo "========================================================="
-# echo "___________ RUNNING FOR ${GRAPH_NAME} GRAPH _____________"
-# echo "========================================================="
-
-# # SETUP TESTS
-# RECALL_VEC=(0.90 0.95 0.99 0.995)
-# WORKERS_VEC=(1 2 4 8 16 32)
-# TEAM_VEC=(32 16 8 4 2 1)
-# OUT="${LOG_DIR}swarm-barebones-${DATASET_NAME}.log"
+# DATASET_PATH=$DATASET_SIFT100M
+# QUERY_PATH=$QUERY_SIFT100M
+# GT_PATH=$GT_SIFT100M
+# OUT="${LOG_DIR}swarm-${DATASET_NAME}.log"
 
 # # run it 
-# GRAPH_PATH="${GRAPH_DIR}SIFT10M-Vamana-R-64-L-128-a-1.15-two_pass-1.graph"
-# # GRAPH_PATH="${GRAPH_DIR}SIFT100M-Vamana-R-64-L-128-a-1.15-two_pass-1.graph"
+# GRAPH_NAME="VAMANA"
+# # GRAPH_PATH="${GRAPH_DIR}SIFT10M-Vamana-R-64-L-128-a-1.15-two_pass-1.graph"
+# GRAPH_PATH="${GRAPH_DIR}SIFT100M-Vamana-R-64-L-128-a-1.15-two_pass-1.graph"
 # # GRAPH_PATH="${GRAPH_DIR}SIFT1B-Vamana-R-64-L-128-a-1.15-two_pass-1.graph"
 # ./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000  \
-#   --gn $GRAPH_NAME -G $GRAPH_PATH  \
-#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" \
+#   --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-BAREBONES" \
+#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
 #   -o $RESULTS_DIR 2>&1 | tee -a $OUT
 
 
 # # -----------------------------------------------------------------------------------------------------------------------
 # # MARK: MSSPACEV
-# DATASET_NAME="MSSPACEV10M"
+# DATASET_NAME="MSSPACEV100M"
 # echo "========================================================="
 # echo "__________ RUNNING FOR DATASET=${DATASET_NAME} __________"
 # echo "========================================================="
-# DATASET_PATH=$DATASET_MSSPACEV10M
-# QUERY_PATH=$QUERY_MSSPACEV10M
-# GT_PATH=$GT_MSSPACEV10M
-
-# GRAPH_NAME="VAMANA"
-# echo "========================================================="
-# echo "___________ RUNNING FOR ${GRAPH_NAME} GRAPH _____________"
-# echo "========================================================="
-
-# # SETUP TESTS
-# RECALL_VEC=(0.90 0.95 0.99 0.995)
-# WORKERS_VEC=(1 2 4 8 16 32)
-# TEAM_VEC=(32 16 8 4 2 1)
-# OUT="${LOG_DIR}swarm-barebones-${DATASET_NAME}.log"
+# DATASET_PATH=$DATASET_MSSPACEV100M
+# QUERY_PATH=$QUERY_MSSPACEV100M
+# GT_PATH=$GT_MSSPACEV100M
+# OUT="${LOG_DIR}swarm-${DATASET_NAME}.log"
 
 # # run it 
-# GRAPH_PATH="${GRAPH_DIR}MSSPACEV10M-Vamana-R-64-L-128-a-1.1-two_pass-1.graph"
-# # GRAPH_PATH="${GRAPH_DIR}MSSPACEV100M-Vamana-R-64-L-128-a-1.1-two_pass-1.graph"
+# GRAPH_NAME="VAMANA"
+# # GRAPH_PATH="${GRAPH_DIR}MSSPACEV10M-Vamana-R-64-L-128-a-1.1-two_pass-1.graph"
+# GRAPH_PATH="${GRAPH_DIR}MSSPACEV100M-Vamana-R-64-L-128-a-1.1-two_pass-1.graph"
 # # GRAPH_PATH="${GRAPH_DIR}MSSPACEV1B-Vamana-R-64-L-128-a-1.1-two_pass-1.graph"
 # ./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
-#   --gn $GRAPH_NAME -G $GRAPH_PATH  \
-#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" \
+#   --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-BAREBONES" \
+#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
 #   -o $RESULTS_DIR 2>&1 | tee -a $OUT
 
 
@@ -210,24 +202,18 @@ cd /users/cfoste18/data/cfoste18/swarm/swarm/build/scripts
 # DATASET_PATH=$DATASET_TEXT2IMAGE10M
 # QUERY_PATH=$QUERY_TEXT2IMAGE10M
 # GT_PATH=$GT_TEXT2IMAGE10M
+# OUT="${LOG_DIR}swarm-term-${DATASET_NAME}.log"
 
-# GRAPH_NAME="VAMANA"
-# echo "========================================================="
-# echo "___________ RUNNING FOR ${GRAPH_NAME} GRAPH _____________"
-# echo "========================================================="
-
-# # SETUP TESTS
-# RECALL_VEC=(0.90 0.95 0.99 0.995)
-# WORKERS_VEC=(1 2 4 8 16 32)
-# TEAM_VEC=(32 16 8 4 2 1)
-# OUT="${LOG_DIR}swarm-barebones-${DATASET_NAME}.log"
+# # GRAPH_NAME="HNSW"
+# # GRAPH_PATH="${GRAPH_DIR}TEXT2IMAGE10M-hnsw-M-50-e-400.graph"
 
 # # run it 
+# GRAPH_NAME="VAMANA"
 # GRAPH_PATH="${GRAPH_DIR}TEXT2IMAGE10M-Vamana-R-100-L-200-a-1-two_pass-1.graph"
 # # GRAPH_PATH="${GRAPH_DIR}TEXT2IMAGE100M-Vamana-R-100-L-200-a-1-two_pass-1.graph"
 # ./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
-#   --gn $GRAPH_NAME -G $GRAPH_PATH  \
-#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" \
+#   --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-BAREBONES" \
+#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
 #   -o $RESULTS_DIR 2>&1 | tee -a $OUT
 
 # -----------------------------------------------------------------------------------------------------------------------
@@ -239,50 +225,93 @@ echo "========================================================="
 DATASET_PATH=$DATASET_MSMARCO10M
 QUERY_PATH=$QUERY_MSMARCO10M
 GT_PATH=$GT_MSMARCO10M
-
-# SETUP TESTS
-RECALL_VEC=(0.99 0.995) #0.90 0.95 
-WORKERS_VEC=(1 2 4 8 16 32)
-TEAM_VEC=(32 16 8 4 2 1)
-OUT="${LOG_DIR}swarm-barebones-${DATASET_NAME}.log"
+OUT="${LOG_DIR}swarm-${DATASET_NAME}.log"
 
 # run it 
-GRAPH_NAME="HNSW"
-GRAPH_PATH="${GRAPH_DIR}MSMARCO10M-hnsw-M-32-e-128.graph"
+# GRAPH_NAME="HNSW"
+# GRAPH_PATH="${GRAPH_DIR}MSMARCO10M-hnsw-M-32-e-256.graph"
+
 # GRAPH_NAME="VAMANA"
-# GRAPH_PATH="${GRAPH_DIR}MSMARCO10M-Vamana-R-64-L-128-a-1-two_pass-0.graph"
-# GRAPH_PATH="${GRAPH_DIR}MSMARCO100M-Vamana-R-64-L-128-a-1-two_pass-0.graph"
+# GRAPH_PATH="${GRAPH_DIR}MSMARCO10M-Vamana-R-64-L-128-a-1-two_pass-0.graph" # DEFAULT
+# GRAPH_PATH="${GRAPH_DIR}MSMARCO100M-Vamana-R-64-L-128-a-1-two_pass-0.graph" # DEFAULT
+# ./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
+#   --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-BAREBONES" \
+#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
+#   -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
+
+
+
+
+RECALL_VEC=(0.95)
+
+GRAPH_NAME="VAMANA"
+GRAPH_PATH="${GRAPH_DIR}MSMARCO10M-Vamana-R-64-L-256-a-1-two_pass-1.graph"
 ./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
-  --gn $GRAPH_NAME -G $GRAPH_PATH  \
-  -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -b 64 \
+  --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-QUALITY" \
+  -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
   -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
+
+
+GRAPH_NAME="VAMANA"
+GRAPH_PATH="${GRAPH_DIR}MSMARCO10M-Vamana-R-64-L-128-a-1-two_pass-1.graph"
+./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
+  --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-QUALITY" \
+  -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
+  -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
+
+
+GRAPH_NAME="VAMANA"
+GRAPH_PATH="${GRAPH_DIR}MSMARCO10M-Vamana-R-64-L-64-a-1-two_pass-1.graph"
+./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
+  --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-QUALITY" \
+  -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
+  -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
+
+
+GRAPH_NAME="VAMANA"
+GRAPH_PATH="${GRAPH_DIR}MSMARCO10M-Vamana-R-64-L-32-a-1-two_pass-1.graph"
+./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
+  --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-QUALITY" \
+  -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
+  -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
+
+
+GRAPH_NAME="VAMANA"
+GRAPH_PATH="${GRAPH_DIR}MSMARCO10M-Vamana-R-64-L-16-a-1-two_pass-1.graph"
+./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
+  --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-QUALITY" \
+  -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
+  -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
+
+
+GRAPH_NAME="VAMANA"
+GRAPH_PATH="${GRAPH_DIR}MSMARCO10M-Vamana-R-64-L-8-a-1-two_pass-1.graph"
+./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
+  --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-QUALITY" \
+  -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
+  -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
+
 
 
 # # -----------------------------------------------------------------------------------------------------------------------
 # # MARK: YFCC
-# DATASET_NAME="YFCC10M"
+# DATASET_NAME="YFCC100M"
 # echo "========================================================="
 # echo "__________ RUNNING FOR DATASET=${DATASET_NAME} __________"
 # echo "========================================================="
-# DATASET_PATH=$DATASET_YFCC10M
-# QUERY_PATH=$QUERY_YFCC10M
-# GT_PATH=$GT_YFCC10M
-
-# GRAPH_NAME="VAMANA"
-# echo "========================================================="
-# echo "___________ RUNNING FOR ${GRAPH_NAME} GRAPH _____________"
-# echo "========================================================="
-
-# # SETUP TESTS
-# RECALL_VEC=(0.90 0.95 0.99 0.995)
-# WORKERS_VEC=(1 2 4 8 16 32)
-# TEAM_VEC=(32 16 8 4 2 1)
-# OUT="${LOG_DIR}swarm-barebones-${DATASET_NAME}.log"
+# DATASET_PATH=$DATASET_YFCC100M
+# QUERY_PATH=$QUERY_YFCC100M
+# GT_PATH=$GT_YFCC100M
+# OUT="${LOG_DIR}swarm-${DATASET_NAME}.log"
 
 # # run it 
-# GRAPH_PATH="${GRAPH_DIR}YFCC10M-Vamana-R-64-L-128-a-1.1-two_pass-1.graph"
-# # GRAPH_PATH="${GRAPH_DIR}YFCC100M-Vamana-R-64-L-128-a-1.1-two_pass-0.graph"
+# # GRAPH_NAME="HNSW"
+# # GRAPH_PATH="${GRAPH_DIR}YFCC10M-hnsw-M-32-e-256.graph"
+
+# GRAPH_NAME="VAMANA"
+# # GRAPH_PATH="${GRAPH_DIR}YFCC10M-Vamana-R-64-L-128-a-1.1-two_pass-1.graph"
+# GRAPH_PATH="${GRAPH_DIR}YFCC100M-Vamana-R-64-L-128-a-1.1-two_pass-0.graph"
 # ./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
-#   --gn $GRAPH_NAME -G $GRAPH_PATH  \
-#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -b 64 \
+#   --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-BAREBONES" \
+#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
 #   -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG

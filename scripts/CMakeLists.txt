@@ -23,9 +23,13 @@ add_executable(run_swarm main-run-swarm.cpp helper.hpp)
 target_link_libraries(run_swarm PRIVATE swarm)
 target_compile_options(run_swarm PRIVATE -march=native -O3 -fopenmp)
 
-add_executable(test1 test.cpp helper.hpp)
-target_link_libraries(test1 PRIVATE swarm)
-target_compile_options(test1 PRIVATE -march=native -O3 -fopenmp)
+add_executable(test_term test-term.cpp helper.hpp)
+target_link_libraries(test_term PRIVATE swarm)
+target_compile_options(test_term PRIVATE -march=native -O3 -fopenmp)
+
+add_executable(test_starts test-starts.cpp helper.hpp)
+target_link_libraries(test_starts PRIVATE swarm)
+target_compile_options(test_starts PRIVATE -march=native -O3 -fopenmp)
 
 
 # # Beam Search

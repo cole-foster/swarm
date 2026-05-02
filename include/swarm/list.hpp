@@ -8,11 +8,9 @@
 ///@copyright Copyright (c) 2025
 ///
 
-#include <swarm/common.hpp>
-
 #include <atomic>
 #include <cstring>
-
+#include <swarm/common.hpp>
 
 namespace swarm {
 
@@ -65,8 +63,7 @@ class TagArray {
   tag_t tag;
   tag_t* array;
   size_t dataset_size_;
-}; // class TagArray
-
+};  // class TagArray
 
 ///@brief A thread-safe set using atomic operations, using tag array
 ///
@@ -74,7 +71,7 @@ class TagArrayShared {
  public:
   TagArrayShared(size_t dataset_size) {
     dataset_size_ = dataset_size;
-    array = new std::atomic<tag_t> [dataset_size_];
+    array = new std::atomic<tag_t>[dataset_size_];
     renew();
   }
 
@@ -89,7 +86,7 @@ class TagArrayShared {
 
   inline bool find(index_t index) {
     assert(index < dataset_size_);
-    if (array[index].load(std::memory_order_seq_cst) == tag) {
+    if (array[index].load(std::memory_order_relaxed) == tag) {
       return true;
     } else {
       return false;
@@ -99,12 +96,9 @@ class TagArrayShared {
   // insert the item to the set
   inline bool insert(index_t index) {
     assert(index < dataset_size_);
-    if (array[index].load(std::memory_order_seq_cst) == tag) { // change to memory_order_relaxed?
-      return false;  // already present; no insertion occurred
-    } else {
-      array[index].store(tag, std::memory_order_seq_cst); // change to memory_order_relaxed?
-      return true;  // newly inserted
-    }
+    // Single atomic read-modify-write avoids load+store races and reduces contention cost.
+    const tag_t prev = array[index].exchange(tag, std::memory_order_relaxed);
+    return prev != tag;
   }
 
   // memset wipe the array once overflow occurs. uint16_t --> after 65,536 queries
@@ -119,6 +113,6 @@ class TagArrayShared {
   tag_t tag;
   std::atomic<tag_t>* array;
   size_t dataset_size_;
-}; // class TagArrayShared
+};  // class TagArrayShared
 
 };  // namespace swarm
