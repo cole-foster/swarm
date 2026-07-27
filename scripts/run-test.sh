@@ -103,84 +103,23 @@ GT_YFCC100M="${DATA_DIR}YFCC100MImages/yfcc100m_query_gt100.bin"
 cd /users/cfoste18/data/cfoste18/swarm/swarm/build/scripts
 
 
-# DATASET_NAME="MSSPACEV10M"
-# DATASET_PATH=$DATASET_MSSPACEV10M
-# QUERY_PATH=$QUERY_MSSPACEV10M
-# GT_PATH=$GT_MSSPACEV10M
-
-DATASET_NAME="MSMARCO10M"
-DATASET_PATH=$DATASET_MSMARCO10M
-QUERY_PATH=$QUERY_MSMARCO10M
-GT_PATH=$GT_MSMARCO10M
+DATASET_NAME="MSSPACEV10M"
+DATASET_PATH=$DATASET_MSSPACEV10M
+QUERY_PATH=$QUERY_MSSPACEV10M
+GT_PATH=$GT_MSSPACEV10M
 
 GRAPH_NAME="VAMANA"
-# GRAPH_PATH="${GRAPH_DIR}MSSPACEV10M-Vamana-R-64-L-128-a-1.1-two_pass-1.graph"
-GRAPH_PATH="${GRAPH_DIR}MSMARCO10M-Vamana-R-64-L-128-a-1-two_pass-0.graph"
+GRAPH_PATH="${GRAPH_DIR}MSSPACEV10M-Vamana-R-64-L-128-a-1.1-two_pass-1.graph"
 
 # SETUP TESTS
-RECALL_VEC=(0.95)
+RECALL_VEC=(0.99)
 WORKERS_VEC=(1 2 4 8 16 32)
 TEAM_VEC=(32 16 8 4 2 1)
-# TALLY_VEC=(1 2 4 8 16 32)
-# WORKERS_VEC=(32 32 32 32)
-# TEAM_VEC=(1 1 1 1)
-# TALLY_VEC=(0 32 24 16 8)
-# WORKERS_VEC=(32)
-# TEAM_VEC=(1)
-# TALLY_VEC=(28)
-
-# WORKERS_VEC=(1 2 4 8 16 32)
-# TEAM_VEC=(32 16 8 4 2 1)
-# TALLY_VEC=(1 2 4 7 13 26)
-# WORKERS_VEC=(32 32 32 32 32 32 32 32 32 32)
-# TEAM_VEC=(1 1 1 1 1 1 1 1 1 1)
-# TALLY_VEC=(26 26 26 26 26 26 26 26 26 26)
-
-# DTOP_VEC=(0 8 8 8 16 16 16 24 24 24)
-# BTOP_VEC=(0 1 2 4 1 2 4 1 2 4)
-# STOP_VEC=(100 100 100 100 100 100 100 100 100 100)
-# OUT="${LOG_DIR}swarm-term-tests-${DATASET_NAME}.log"
-
-# # run it 
-# GRAPH_PATH="${GRAPH_DIR}MSSPACEV10M-Vamana-R-64-L-128-a-1.1-two_pass-1.graph"
-# ./test1 -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}"\
-#   --gn $GRAPH_NAME -G $GRAPH_PATH  \
-#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -T 10000 \
-#   --d_top "${DTOP_VEC[@]}" --b_top "${BTOP_VEC[@]}" --s_top "${STOP_VEC[@]}" --type_starts 0 \
-#   -o $RESULTS_DIR 2>&1 | tee -a $OUT
-
-
-echo ">>>>  RUNNING WITH DEFAULT TERMINATION  <<<<"
 TALLY_VEC=(0 0 0 0 0 0)
-./test_term -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}"\
-  --gn $GRAPH_NAME -G $GRAPH_PATH  \
-  -w "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -T 1000 \
-  -o $RESULTS_DIR 2>&1 | tee -a $OUT
+# TALLY_VEC=(1 2 3 6 12 24)
 
-echo ">>>>  RUNNING WITH FULL CONSENSUS  <<<<"
-TALLY_VEC=(1 2 4 8 16 32)
-./test_term -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}"\
-  --gn $GRAPH_NAME -G $GRAPH_PATH  \
-  -w "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -T 1000 \
-  -o $RESULTS_DIR 2>&1 | tee -a $OUT
-  
-echo ">>>>  RUNNING WITH 75% CONSENSUS  <<<<"
-TALLY_VEC=(1 2 3 6 12 24)
-./test_term -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}"\
-  --gn $GRAPH_NAME -G $GRAPH_PATH  \
-  -w "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -T 1000 \
-  -o $RESULTS_DIR 2>&1 | tee -a $OUT
-
-echo ">>>>  RUNNING WITH 50% CONSENSUS  <<<<"
-TALLY_VEC=(1 1 2 4 8 16)
-./test_term -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}"\
-  --gn $GRAPH_NAME -G $GRAPH_PATH  \
-  -w "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -T 1000 \
-  -o $RESULTS_DIR 2>&1 | tee -a $OUT
-
-echo ">>>>  RUNNING WITH 25% CONSENSUS  <<<<"
-TALLY_VEC=(1 1 1 2 4 8)
-./test_term -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}"\
-  --gn $GRAPH_NAME -G $GRAPH_PATH  \
-  -w "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -T 1000 \
+echo ">>>>  RUNNING  <<<<"
+./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}"\
+  --gn $GRAPH_NAME -G $GRAPH_PATH  --method "TEST" \
+  -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -T 1000 \
   -o $RESULTS_DIR 2>&1 | tee -a $OUT

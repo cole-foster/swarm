@@ -4,6 +4,10 @@
 #include <doctest.h>
 #include <swarm/list.hpp>
 
+#include <atomic>
+#include <thread>
+#include <vector>
+
 using namespace swarm;
 
 TEST_CASE("TagArray basic insert semantics") {
@@ -100,4 +104,35 @@ TEST_CASE("TagArrayShared reset advances tag and clears logical set") {
   // And again idempotent per tag epoch
   CHECK(tags.insert(1) == false);
   CHECK(tags.insert(4) == false);
+}
+
+TEST_CASE("TagArrayShared permits exactly one claimant under contention") {
+  constexpr size_t N = 256;
+  constexpr size_t num_threads = 16;
+  TagArrayShared tags(N);
+  std::atomic<bool> start{false};
+  std::atomic<size_t> successful_claims{0};
+  std::vector<std::thread> threads;
+  threads.reserve(num_threads);
+
+  for (size_t t = 0; t < num_threads; t++) {
+    threads.emplace_back([&]() {
+      while (!start.load(std::memory_order_acquire)) {
+      }
+      for (index_t index = 0; index < N; index++) {
+        if (tags.insert(index)) {
+          successful_claims.fetch_add(1, std::memory_order_relaxed);
+        }
+      }
+    });
+  }
+
+  start.store(true, std::memory_order_release);
+  for (auto& thread : threads) thread.join();
+
+  CHECK(successful_claims.load(std::memory_order_relaxed) == N);
+  for (index_t index = 0; index < N; index++) {
+    CHECK(tags.find(index));
+    CHECK_FALSE(tags.insert(index));
+  }
 }

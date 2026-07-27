@@ -26,6 +26,71 @@ static void make_tiny_data(size_t N, size_t dim, std::vector<data_t>& data, std:
   }
 }
 
+TEST_CASE("SwarmSearch detailed profiling records every participating thread") {
+  constexpr size_t N = 64;
+  constexpr size_t dim = 4;
+  constexpr size_t degree = 4;
+  constexpr size_t num_queries = 7;
+  constexpr size_t threads_per_team = 2;
+  constexpr size_t num_teams = 2;
+
+  std::vector<data_t> data(N * dim);
+  for (size_t i = 0; i < N; i++) {
+    for (size_t d = 0; d < dim; d++) {
+      data[i * dim + d] = static_cast<data_t>(i + d) / static_cast<data_t>(N);
+    }
+  }
+
+  // Graph storage is [degree, neighbor_0, ..., neighbor_(degree-1)] per row.
+  std::vector<index_t> graph_data(N * (degree + 1));
+  for (size_t i = 0; i < N; i++) {
+    graph_data[i * (degree + 1)] = degree;
+    for (size_t j = 0; j < degree; j++) {
+      graph_data[i * (degree + 1) + j + 1] = static_cast<index_t>((i + j + 1) % N);
+    }
+  }
+
+  Dataset dataset(data.data(), N, dim, DistanceType::L2);
+  Graph graph(graph_data.data(), N, degree);
+  SwarmSearch searcher(&dataset, &graph);
+  SwarmSearchParams params;
+  params.k = 1;
+  params.k_top = 1;
+  params.beam_width = 8;
+  params.max_beam_width = 8;
+  searcher.set_search_params(params);
+  searcher.spawn_threads(threads_per_team, num_teams);
+  searcher.enable_profiling();
+
+  std::vector<const data_t*> queries(num_queries);
+  for (size_t q = 0; q < num_queries; q++) {
+    queries[q] = dataset.get_index_data_ptr(static_cast<index_t>(q));
+  }
+  std::vector<std::vector<pair_t>> results;
+  std::vector<double> latencies;
+  searcher.search(queries, results, latencies);
+
+  const auto& profiles = searcher.get_thread_profiles();
+  REQUIRE(profiles.size() == num_queries * threads_per_team);
+  REQUIRE(results.size() == num_queries);
+  REQUIRE(latencies.size() == num_queries);
+  for (size_t q = 0; q < num_queries; q++) {
+    CHECK_FALSE(results[q].empty());
+    for (size_t t = 0; t < threads_per_team; t++) {
+      const ThreadProfile& profile = profiles[q * threads_per_team + t];
+      CHECK(profile.valid);
+      CHECK(profile.query_id == q);
+      CHECK(profile.thread_id == t);
+      CHECK(profile.query_ns > 0);
+      CHECK(profile.init_ns > 0);
+      CHECK(profile.search_ns > 0);
+      CHECK(profile.distance_computations >= 32);
+      CHECK(profile.explored_nodes > 0);
+      CHECK(profile.visited_attempts >= profile.visited_nodes);
+    }
+  }
+}
+
 // TEST_CASE("SwarmSearchContext move semantics and lifetime") {
 //   const size_t N = 8, dim = 2;
 //   std::vector<data_t> data;

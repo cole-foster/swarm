@@ -23,6 +23,10 @@ add_executable(run_swarm main-run-swarm.cpp helper.hpp)
 target_link_libraries(run_swarm PRIVATE swarm)
 target_compile_options(run_swarm PRIVATE -march=native -O3 -fopenmp)
 
+add_executable(run_profiling main-profiling.cpp)
+target_link_libraries(run_profiling PRIVATE swarm)
+target_compile_options(run_profiling PRIVATE -march=native -O3 -fopenmp)
+
 add_executable(test_term test-term.cpp helper.hpp)
 target_link_libraries(test_term PRIVATE swarm)
 target_compile_options(test_term PRIVATE -march=native -O3 -fopenmp)

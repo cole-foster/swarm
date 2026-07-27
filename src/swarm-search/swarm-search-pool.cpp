@@ -106,6 +106,10 @@ void ThreadPool::search(const std::vector<const data_t*>& queries, worker_fn_t w
   results_ = &results;
   latencies.resize(num_queries_);
   latencies_ = &latencies;
+  profile_records_.clear();
+  if (searcher_->profiling_enabled()) {
+    profile_records_.resize(num_queries_ * num_threads_per_team_);
+  }
 
   // reset teams
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
@@ -159,5 +163,9 @@ void SwarmSearch::kill_threads() {
   thread_pool_ = nullptr;
 }
 
+const std::vector<ThreadProfile>& SwarmSearch::get_thread_profiles() const {
+  if (!thread_pool_) throw std::runtime_error("ERROR: SwarmSearch, threads not initialized");
+  return thread_pool_->profile_records_;
+}
 
 };  // namespace swarm

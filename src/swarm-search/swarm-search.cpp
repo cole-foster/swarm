@@ -14,6 +14,15 @@
 
 namespace swarm {
 
+namespace {
+using profile_clock_t = std::chrono::steady_clock;
+
+inline uint64_t elapsed_ns(profile_clock_t::time_point begin, profile_clock_t::time_point end) {
+  return static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin).count());
+}
+}  // namespace
+
 // MARK: CONSTRUCT
 SwarmSearch::SwarmSearch(const Dataset* dataset, const Graph* graph)
     : dataset_(dataset), dataset_size_(dataset->get_dataset_size()), graph_(graph) {
@@ -77,18 +86,54 @@ void* thread_main(void* arg) {
   tStart = std::chrono::high_resolution_clock::now();
   uint q = query_id.load(std::memory_order_relaxed);
   while (q < pool.num_queries_) {
+    ThreadProfile profile;
+    ThreadProfile* profile_ptr = nullptr;
+    profile_clock_t::time_point profile_query_start;
+    if (searcher.profiling_enabled()) {
+      profile.valid = true;
+      profile.query_id = q;
+      profile.team_id = team_id;
+      profile.thread_id = thread_id;
+      profile.worker_id = team_id * num_threads + thread_id;
+      profile_ptr = &profile;
+      profile_query_start = profile_clock_t::now();
+    }
 
     /* initialize the beam */
-    Beam candidates = searcher.swarm_init_beam_((*pool.queries_)[q], start_nodes);
+    profile_clock_t::time_point init_start;
+    if (profile_ptr) init_start = profile_clock_t::now();
+    Beam candidates = searcher.swarm_init_beam_((*pool.queries_)[q], start_nodes, profile_ptr);
+    if (profile_ptr) profile.init_ns = elapsed_ns(init_start, profile_clock_t::now());
 
     /* perform the search over the graph */
-    candidates = searcher.swarm_search_visited_((*pool.queries_)[q], candidates, ctx);
+    profile_clock_t::time_point search_start;
+    if (profile_ptr) search_start = profile_clock_t::now();
+    candidates = searcher.swarm_search_visited_((*pool.queries_)[q], candidates, ctx, profile_ptr);
+    if (profile_ptr) profile.search_ns = elapsed_ns(search_start, profile_clock_t::now());
 
     // merge the queues
+    profile_clock_t::time_point merge_wait_start;
+    if (profile_ptr) merge_wait_start = profile_clock_t::now();
     pthread_mutex_lock(mutex);  // lock
+    profile_clock_t::time_point merge_start;
+    if (profile_ptr) {
+      merge_start = profile_clock_t::now();
+      profile.merge_wait_ns += elapsed_ns(merge_wait_start, merge_start);
+      profile.merge_candidates += candidates.size();
+    }
     team_beam.insert(candidates);
+    if (profile_ptr) profile.merge_ns += elapsed_ns(merge_start, profile_clock_t::now());
     pthread_mutex_unlock(mutex);  // unlock
+    profile_clock_t::time_point barrier_start;
+    if (profile_ptr) barrier_start = profile_clock_t::now();
     pthread_barrier_wait(barrier);
+    profile_clock_t::time_point barrier_end;
+    if (profile_ptr) {
+      barrier_end = profile_clock_t::now();
+      profile.barrier_ns += elapsed_ns(barrier_start, barrier_end);
+      profile.query_ns = elapsed_ns(profile_query_start, barrier_end);
+      pool.profile_records_[q * num_threads + thread_id] = profile;
+    }
     tEnd = std::chrono::high_resolution_clock::now();
 
     // team leader saves result and increments thread
@@ -112,7 +157,8 @@ void* thread_main(void* arg) {
 
 // MARK: STARTS
 /* init the beam from the start nodes */
-Beam SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes) const {
+Beam SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
+                                   ThreadProfile* profile) const {
   Beam beam(SP_.k_top);
 
 #ifdef _RECORD_METRICS
@@ -121,7 +167,13 @@ Beam SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_
 
   // Examine the start nodes
   for (const index_t& start_node : start_nodes) {
+    profile_clock_t::time_point distance_start;
+    if (profile) distance_start = profile_clock_t::now();
     float dist = compute_distance_(query, start_node);
+    if (profile) {
+      profile->distance_ns += elapsed_ns(distance_start, profile_clock_t::now());
+      profile->distance_computations++;
+    }
     beam.insert(start_node, dist);
   }
 
@@ -173,7 +225,8 @@ bool SwarmSearch::check_termination_(size_t beam_position, std::atomic<int>& tal
  * @param ctx
  * @return Beam
  */
-Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, ThreadContext& ctx) const {
+Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, ThreadContext& ctx,
+                                        ThreadProfile* profile) const {
   const size_t thread_id = ctx.thread_id_;
   const size_t team_id = ctx.team_id_;
   TagArrayShared& team_list = *(*ctx.thread_pool_).team_list_[team_id];
@@ -187,7 +240,14 @@ Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, ThreadC
   {  // update the shared list
     auto init_beam = beam.get_beam_vec();
     for (auto v : init_beam) {
-      team_list.insert(v.id);
+      profile_clock_t::time_point atomic_start;
+      if (profile) atomic_start = profile_clock_t::now();
+      const bool inserted = team_list.insert(v.id);
+      if (profile) {
+        profile->atomic_ns += elapsed_ns(atomic_start, profile_clock_t::now());
+        profile->visited_attempts++;
+        profile->visited_nodes += inserted ? 1 : 0;
+      }
     }
   }
   beam.reset_marks();
@@ -200,12 +260,20 @@ Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, ThreadC
     if (beam_pos >= beam.size()) break;  // nothing left to explore
 
     /* stopping criteria */
-    if (check_termination_(beam_pos, team_tally, flag_tallied)) break;
+    if (SP_.max_tally > 0 && profile) {
+      const auto atomic_start = profile_clock_t::now();
+      const bool terminate = check_termination_(beam_pos, team_tally, flag_tallied);
+      profile->atomic_ns += elapsed_ns(atomic_start, profile_clock_t::now());
+      if (terminate) break;
+    } else if (check_termination_(beam_pos, team_tally, flag_tallied)) {
+      break;
+    }
 
     /* exploring this node */
     const Candidate& current_candidate = *beam.at(beam_pos);
     index_t current_node = current_candidate.id;
     local_hops++;
+    if (profile) profile->explored_nodes++;
 
     /* iterate through the neighbors */
     index_t num_neighbors;
@@ -215,10 +283,24 @@ Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, ThreadC
       index_t neighbor_node = neighbors[i];
 
       // skip if already visited (SHARED LIST)
-      if (!team_list.insert(neighbor_node)) continue;
+      profile_clock_t::time_point atomic_start;
+      if (profile) atomic_start = profile_clock_t::now();
+      const bool inserted = team_list.insert(neighbor_node);
+      if (profile) {
+        profile->atomic_ns += elapsed_ns(atomic_start, profile_clock_t::now());
+        profile->visited_attempts++;
+        profile->visited_nodes += inserted ? 1 : 0;
+      }
+      if (!inserted) continue;
 
       // add to the beam (if applicable)
+      profile_clock_t::time_point distance_start;
+      if (profile) distance_start = profile_clock_t::now();
       float neighbor_dist = compute_distance_(query, neighbor_node);
+      if (profile) {
+        profile->distance_ns += elapsed_ns(distance_start, profile_clock_t::now());
+        profile->distance_computations++;
+      }
       local_distances++;
       beam.insert(neighbor_node, neighbor_dist);
     }

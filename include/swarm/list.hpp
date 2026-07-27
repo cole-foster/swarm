@@ -96,9 +96,16 @@ class TagArrayShared {
   // insert the item to the set
   inline bool insert(index_t index) {
     assert(index < dataset_size_);
-    // Single atomic read-modify-write avoids load+store races and reduces contention cost.
-    const tag_t prev = array[index].exchange(tag, std::memory_order_relaxed);
-    return prev != tag;
+    // Most duplicate visits need only a shared read. Avoiding an unconditional
+    // exchange prevents them from taking exclusive ownership of the cache line
+    // and writing the same tag again.
+    tag_t expected = array[index].load(std::memory_order_relaxed);
+    if (expected == tag) return false;
+
+    // During a search epoch, entries only transition from an older tag to the
+    // current tag. A failed CAS therefore means another thread claimed it.
+    return array[index].compare_exchange_strong(expected, tag, std::memory_order_relaxed,
+                                                std::memory_order_relaxed);
   }
 
   // memset wipe the array once overflow occurs. uint16_t --> after 65,536 queries

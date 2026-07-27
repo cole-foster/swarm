@@ -26,6 +26,33 @@ struct ThreadContext;
 struct ThreadPool;
 class SwarmSearch;
 
+// MARK: PROFILING
+// One record is produced for every participating worker and query when detailed
+// profiling is enabled. Time fields are wall-clock nanoseconds measured by that
+// worker. Phase fields (init/search) overlap the mutually exclusive cost fields.
+struct ThreadProfile {
+  bool valid{false};
+  size_t query_id{0};
+  size_t team_id{0};
+  size_t thread_id{0};
+  size_t worker_id{0};
+
+  size_t distance_computations{0};
+  size_t explored_nodes{0};
+  size_t visited_attempts{0};
+  size_t visited_nodes{0};
+  size_t merge_candidates{0};
+
+  uint64_t query_ns{0};
+  uint64_t init_ns{0};
+  uint64_t search_ns{0};
+  uint64_t distance_ns{0};
+  uint64_t atomic_ns{0};
+  uint64_t merge_wait_ns{0};
+  uint64_t merge_ns{0};
+  uint64_t barrier_ns{0};
+};
+
 // MARK: CONTEXT
 // Per-thread struct to hold data, persistent across searches
 struct ThreadContext {
@@ -126,6 +153,9 @@ struct ThreadPool {
   std::vector<std::vector<pair_t>>* results_{};
   std::vector<double>* latencies_{};
 
+  // Dense layout while profiling: [query_id][thread_id within assigned team].
+  std::vector<ThreadProfile> profile_records_{};
+
 };  // struct ThreadPool
 
 
@@ -191,10 +221,16 @@ class SwarmSearch {
   void search_two_stage(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                         std::vector<double>& latencies);
 
+  // Detailed profiling is opt-in because fine-grained clock reads perturb latency.
+  inline void enable_profiling(bool enabled = true) { profiling_enabled_ = enabled; }
+  inline bool profiling_enabled() const { return profiling_enabled_; }
+  const std::vector<ThreadProfile>& get_thread_profiles() const;
+
   // PRIVATE --> INTERNAL SEARCH FUNCS
 
   /* init the beam with the given start nodes */
-  Beam swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes) const;
+  Beam swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
+                        ThreadProfile* profile = nullptr) const;
   bool check_termination_(size_t beam_position) const;
   bool check_termination_(size_t beam_position, std::atomic<int>& tally, bool& flag_tallied) const;
   bool check_termination_sparse_(size_t beam_position) const;
@@ -202,7 +238,8 @@ class SwarmSearch {
   bool check_termination_top_(size_t beam_position) const;
 
   /* bottom layer search functions, 0: visited, 1: beam, 2: explored, 3: independent */
-  Beam swarm_search_visited_(const data_t* query, Beam& beam, ThreadContext& ctx) const;
+  Beam swarm_search_visited_(const data_t* query, Beam& beam, ThreadContext& ctx,
+                             ThreadProfile* profile = nullptr) const;
   // Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list, std::atomic<int>& tally) const;
   Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
   Beam swarm_search_explored_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
@@ -400,6 +437,7 @@ class SwarmSearch {
   size_t num_teams_{0};
   size_t num_threads_ = 1;
   ThreadPool* thread_pool_{nullptr};
+  bool profiling_enabled_{false};
 
 };  // class SwarmSearch
 
