@@ -63,7 +63,7 @@ struct Engine {
 int main(int argc, char** argv) {
   for (int i = 0; i < argc; i++) printf("%s ", argv[i]);
   printf("\n");
-  CLI::App app{"Swarm search, barebones"};
+  CLI::App app{"Swarm search"};
 
   /* dataset options */
   std::string dataset_name = "";
@@ -84,7 +84,7 @@ int main(int argc, char** argv) {
   /* search options */
   size_t k = 10;
   app.add_option("-k", k, "k for knn");
-  std::vector<double> vec_target_recall = {0.90, 0.95, 0.99, 0.995};
+  std::vector<double> vec_target_recall = {0.95};
   app.add_option("-a,--recall", vec_target_recall, "target recall, tuning beam width");
   std::string graph_name = "";
   app.add_option("--gn", graph_name, "type of graph to load, e.g., VAMANA or HNSW")->required();
@@ -98,36 +98,25 @@ int main(int argc, char** argv) {
   app.add_option("-t,--num_teams", vec_num_teams, "vec num_teams");
   size_t start_beam_width = 32;
   app.add_option("-b", start_beam_width, "starting beam_width, Use for tuning to target recall");
+  std::vector<size_t> vec_beam_width = {};
+  app.add_option("--vec_b", vec_beam_width, "beam width to test, no opt");
+
+  /* termination options */
   std::vector<size_t> vec_max_tally = {0};
   app.add_option("-M", vec_max_tally, "vec_max_tally");
 
-  // /* search options */
-  // int type_starts = 0;    // -1: default, 0: no redistribution, 1: redistribute all nodes evenly, 2: redistribute closest nodes
-  // app.add_option("--ts", type_starts, "type_starts (redistribution policy)");
-  // int type_list = 0;    // -1: default, 0: visited list, 1: beam list, 2: explored list, 3: independent
-  // app.add_option("--tl", type_list, "type_list (list type)");
+  /* two-stage search */
+  std::vector<size_t> vec_max_neighbors_top = {};
+  app.add_option("--dt", vec_max_neighbors_top, "vec_max_neighbors_top");
+  std::vector<size_t> vec_beam_width_top = {};
+  app.add_option("--bt", vec_beam_width_top, "vec_beam_width_top");
+  std::vector<size_t> vec_max_tally_top = {};
+  app.add_option("--Mt", vec_max_tally_top, "vec_beam_width_top");
   CLI11_PARSE(app, argc, argv);
-
-  printf("Given the Command Line Arguments:\n");
-  printf(" * dataset_name=%s\n", dataset_name.c_str());
-  printf(" * dataset_path=%s\n", dataset_path.c_str());
-  printf(" * queries_path=%s\n", queries_path.c_str());
-  printf(" * gt_path=%s\n", gt_path.c_str());
-  printf(" * T=%lu\n", num_queries);
-
-  printf(" * k=%lu\n", k);
-  printf(" * graph_name=%s\n", graph_name.c_str());
-  printf(" * graph_path=%s\n", graph_path.c_str());
-  printf(" * # vec_target_recall=%u\n", vec_target_recall.size());
-
-  printf(" * # num_threads_per_team=%lu\n", vec_num_threads_per_team.size());
-  printf(" * # num_teams=%lu\n", vec_num_teams.size());
-  printf(" * start_beam_width=%lu\n", start_beam_width);
-  printf(" * # max_tally=%lu\n", vec_max_tally.size());
-  fflush(stdout);
 
   // MARK: LOAD
   printf("Loading dataset...\n");
+  fflush(stdout);
   datasets::Dataset<float> DS;
   DS.load_dataset(datasets::to_DatasetName(dataset_name), dataset_path);
   DS.print_info();
@@ -135,6 +124,7 @@ int main(int argc, char** argv) {
   DS.load_groundtruth(datasets::to_DatasetName(dataset_name), gt_path);
 
   printf("Loading graph...\n");
+  fflush(stdout);
   graphs::Graph G;
   G.load(graph_path, graphs::to_GraphName(graph_name));
 
@@ -151,6 +141,7 @@ int main(int argc, char** argv) {
 
   /* setup the searcher */
   printf("Setup searcher...\n");
+  fflush(stdout);
   SwarmSearch searcher(&dataset, &graph);
 
   /* prep the engine */
@@ -160,9 +151,8 @@ int main(int argc, char** argv) {
     engine.num_queries = num_queries;
   }
   engine.k = k;
-
-  /* prep the search-time parameters */
   engine.SP->k = k;
+  engine.SP->k_top = k;
   engine.SP->beam_width = start_beam_width;     // init, varied by vec or optimization
 
   // MARK: EVAL
@@ -173,8 +163,8 @@ int main(int argc, char** argv) {
     if (engine.SP->max_tally == 0) {
       engine.SP->max_beam_width = beam_width;
     } else {
-      engine.SP->max_beam_width = 64;
-      if (engine.SP->beam_width >= 32) {
+      engine.SP->max_beam_width = 32;
+      if (engine.SP->beam_width >= 16) {
         engine.SP->max_beam_width = 2 * beam_width;
       }
     }
@@ -191,7 +181,7 @@ int main(int argc, char** argv) {
 
     /* perform the search */
     auto tStart = std::chrono::high_resolution_clock::now();
-    engine.searcher->search(queries, engine.vec_results, engine.vec_latencies);
+    engine.searcher->search_two_stage(queries, engine.vec_results, engine.vec_latencies);
     auto tEnd = std::chrono::high_resolution_clock::now();
 
     /* record metrics */
@@ -212,6 +202,7 @@ int main(int argc, char** argv) {
   printf("Graph: %s\n", graph_path.c_str());
   printf("Type Starts: %d\n", engine.SP->type_starts);
   printf("Type List: %d\n", engine.SP->type_list);
+  fflush(stdout);
 
   /* prep the results saver */
   for (auto target_recall : vec_target_recall) {
@@ -228,40 +219,94 @@ int main(int argc, char** argv) {
     for (size_t ii = 0; ii < num_iters; ii++) {
       engine.num_threads_per_team = vec_num_threads_per_team[ii];
       engine.num_teams = vec_num_teams[ii];
+
+      /* set termination condition */
       engine.SP->max_tally = vec_max_tally[ii];
+
+      /* two stage stuff */
+      if (vec_max_neighbors_top.size() == 0) {
+        engine.SP->search_top = false;
+      } else {
+        engine.SP->search_top = true;
+        engine.SP->max_neighbors_top = vec_max_neighbors_top[ii];
+        engine.SP->beam_width_top = vec_beam_width_top[ii];
+        engine.SP->max_tally_top = vec_max_tally_top[ii];
+      }
       searcher.spawn_threads(engine.num_threads_per_team, engine.num_teams); 
 
-      /* perform optimization to hit the desired recall threshold */
-      if (target_recall > 0) {
-        beam_width = helper::optimize_V(eval_recall, target_recall, beam_width, 1, 10000);
+      /* optimization process */
+      if (vec_beam_width.size() == 0) {
+
+        /* perform optimization to hit the desired recall threshold */
+        if (target_recall > 0) {
+          beam_width = helper::optimize_V(eval_recall, target_recall, beam_width, 1, 10000);
+        }
+
+        /* eval again */
+        eval_recall(beam_width);
+
+        // copying to results struct
+        results.latencies = engine.vec_latencies;
+        results.compute_latency_percentiles();
+        results.ave_recall = engine.ave_recall;
+        results.throughput = engine.throughput;
+        results.ave_distances = engine.ave_distances;
+        results.ave_hops = engine.ave_hops;
+
+        // making unique search identifier
+        std::string search_params_id = std::string(method_name)
+                    + "-w-" + std::to_string(engine.num_threads_per_team) 
+                    + "-t-" + std::to_string(engine.num_teams)
+                    + "-b-" + std::to_string(engine.SP->beam_width)
+                    + "-B-" + std::to_string(engine.SP->max_beam_width)
+                    + "-M-" + std::to_string(engine.SP->max_tally)
+                    + "-dt-" + std::to_string(engine.SP->max_neighbors_top)
+                    + "-bt-" + std::to_string(engine.SP->beam_width_top)
+                    + "-Mt-" + std::to_string(engine.SP->max_tally_top);
+        auto row_str = results.save_results_row(search_params_id);
+        printf("%s\n", row_str.c_str());
+        fflush(stdout);
+
+      /* just running for the beam widths */
+      } else {
+
+        /* run a few test runs */
+        size_t beam_width = vec_beam_width[0];
+        for (int ii = 0; ii < 3; ii++) {
+          eval_recall(beam_width);
+        }
+
+        /* run for all beam width values */
+        for (size_t beam_width : vec_beam_width) {
+          eval_recall(beam_width);
+
+          // copying to results struct
+          results.latencies = engine.vec_latencies;
+          results.compute_latency_percentiles();
+          results.ave_recall = engine.ave_recall;
+          results.throughput = engine.throughput;
+          results.ave_distances = engine.ave_distances;
+          results.ave_hops = engine.ave_hops;
+
+          // making unique search identifier
+          std::string search_params_id = std::string(method_name)
+                      + "-w-" + std::to_string(engine.num_threads_per_team) 
+                      + "-t-" + std::to_string(engine.num_teams)
+                      + "-b-" + std::to_string(engine.SP->beam_width)
+                      + "-B-" + std::to_string(engine.SP->max_beam_width)
+                      + "-M-" + std::to_string(engine.SP->max_tally)
+                      + "-dt-" + std::to_string(engine.SP->max_neighbors_top)
+                      + "-bt-" + std::to_string(engine.SP->beam_width_top)
+                      + "-Mt-" + std::to_string(engine.SP->max_tally_top);
+          auto row_str = results.save_results_row(search_params_id);
+          printf("%s\n", row_str.c_str());
+          fflush(stdout);
+
+          if (engine.ave_recall > target_recall) {
+            break;
+          }
+        }
       }
-
-      /* eval and ensure reach target recall */
-      size_t cc = 0;
-      while (eval_recall(beam_width) < target_recall) {
-        beam_width++;
-        cc++;
-        if (cc > 100) break;
-      }
-
-      // copying to results struct
-      results.latencies = engine.vec_latencies;
-      results.compute_latency_percentiles();
-      results.ave_recall = engine.ave_recall;
-      results.throughput = engine.throughput;
-      results.ave_distances = engine.ave_distances;
-      results.ave_hops = engine.ave_hops;
-
-      // making unique search identifier
-      std::string search_params_id = std::string(method_name)
-                  + "-w-" + std::to_string(engine.num_threads_per_team) 
-                  + "-t-" + std::to_string(engine.num_teams)
-                  + "-b-" + std::to_string(engine.SP->beam_width)
-                  + "-B-" + std::to_string(engine.SP->max_beam_width)
-                  + "-M-" + std::to_string(engine.SP->max_tally);
-      auto row_str = results.save_results_row(search_params_id);
-      printf("%s\n", row_str.c_str());
-      fflush(stdout);
       searcher.kill_threads();
     }
   }

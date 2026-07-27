@@ -114,11 +114,10 @@ struct ThreadPool {
   std::vector<pthread_mutex_t> team_mutex_{};
   std::vector<pthread_barrier_t> team_barrier_{};
   std::vector<TagArrayShared*> team_list_{};
-  std::vector<TagArrayShared*> team_list_top_{};
   std::atomic<uint> team_query_id_[MAX_CORES];
   std::vector<Beam> team_beam_{};
-  std::atomic<uint> team_tally_[MAX_CORES];
-  std::atomic<uint> team_tally_top_[MAX_CORES];
+  std::atomic<int> team_tally_[MAX_CORES];
+  std::atomic<int> team_tally_top_[MAX_CORES];
 
   // query data
   uint num_queries_{0};
@@ -154,7 +153,7 @@ struct SwarmSearchParams {
   size_t max_tally_top {0}; 
 
   /* search variations */
-  int type_starts {1};    // 0: no redistribution, 1: redistribute all nodes evenly, 2: redistribute closest nodes
+  int type_starts {1};    // 0: no redistribution, 1: redistribute all nodes evenly, 2: dynamic redistribution
   int type_list {0};    // 0: visited list, 1: explored list, 2: independent
   int type_edges {0};     // 0: closest, 1: furthest, 2: random
 
@@ -197,21 +196,21 @@ class SwarmSearch {
   /* init the beam with the given start nodes */
   Beam swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes) const;
   bool check_termination_(size_t beam_position) const;
-  bool check_termination_(size_t beam_position, std::atomic<uint>& tally, bool& flag_tallied) const;
+  bool check_termination_(size_t beam_position, std::atomic<int>& tally, bool& flag_tallied) const;
   bool check_termination_sparse_(size_t beam_position) const;
-  bool check_termination_sparse_(size_t beam_position, std::atomic<uint>& tally, bool& flag_tallied) const;
+  bool check_termination_sparse_(size_t beam_position, std::atomic<int>& tally, bool& flag_tallied) const;
   bool check_termination_top_(size_t beam_position) const;
 
   /* bottom layer search functions, 0: visited, 1: beam, 2: explored, 3: independent */
   Beam swarm_search_visited_(const data_t* query, Beam& beam, ThreadContext& ctx) const;
-  // Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list, std::atomic<uint>& tally) const;
+  // Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list, std::atomic<int>& tally) const;
   Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
   Beam swarm_search_explored_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
   Beam swarm_search_independent_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
 
   /* swarm search over a sampled version of the graph */
   // Beam swarm_search_top_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list,
-  //                        std::atomic<uint>& tally) const;
+  //                        std::atomic<int>& tally) const;
   Beam swarm_search_sparse_(const data_t* query, Beam& beam, ThreadContext& ctx) const;
   Beam swarm_search_sparse_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
   Beam swarm_search_top_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;

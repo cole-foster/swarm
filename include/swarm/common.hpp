@@ -9,8 +9,6 @@
 ///
 
 #define _RECORD_METRICS
-// #define _RECORD_THREAD_STATS
-// #define _RECORD_REDUNDANCY
 #define _PIN_THREADS
 
 #include <cstdint>

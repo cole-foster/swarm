@@ -108,6 +108,11 @@ int main(int argc, char** argv) {
   app.add_option("--bt", vec_beam_width_top, "vec_beam_width_top");
   std::vector<size_t> vec_max_steps_top = {1000};
   app.add_option("--st", vec_max_steps_top, "vec_max_tally");
+  std::vector<size_t> vec_max_tally_top = {0};
+  app.add_option("--Mt", vec_max_tally_top, "vec_max_tally");
+  std::vector<size_t> vec_num_threads_top = {0};
+  app.add_option("--nt", vec_num_threads_top, "vec_max_tally");
+
   int type_starts = 1;
   app.add_option("--type_starts", type_starts, "type_starts");
   CLI11_PARSE(app, argc, argv);
@@ -248,7 +253,8 @@ int main(int argc, char** argv) {
       engine.SP->beam_width_top = vec_beam_width_top[ii];
       engine.SP->max_neighbors_top = vec_max_neighbors_top[ii];
       engine.SP->max_steps_top = vec_max_steps_top[ii];
-      engine.SP->max_tally_top = 0;
+      engine.SP->max_tally_top = vec_max_tally_top[ii];
+      engine.SP->num_threads_top = vec_num_threads_top[ii];
       if (engine.SP->max_neighbors_top <= 0) {
         engine.SP->search_top = false;
       } else {

@@ -704,60 +704,169 @@ class Dataset {
 
 // MARK: LOAD I8BIN
 /* Load a dataset stored as type int8_t */
+// template <typename data_t>
+// void load_file_i8bin(std::string path, data_t*& data, size_t& dataset_size, size_t& dimension) {
+//   size_t expected_dataset_size = dataset_size;
+//   size_t expected_dimension = dimension;
+
+//   // Open the file
+//   std::ifstream input_file(path, std::ios::binary);
+//   if (!input_file.is_open()) {
+//     throw std::runtime_error("Unable to open file: " + path);
+//   }
+
+//   // Read the num rows (first 4 bytes, i.e., an uint32_t)
+//   uint32_t num_rows;
+//   input_file.read(reinterpret_cast<char*>(&num_rows), sizeof(uint32_t));
+//   dataset_size = (size_t)num_rows;
+//   if (expected_dataset_size > 0 && dataset_size != expected_dataset_size) {
+//     throw std::runtime_error("dataset_size different than expected: " + std::to_string(dataset_size));
+//   }
+
+//   // Read the num cols (first 4 bytes, i.e., an uint32_t)
+//   uint32_t num_cols;
+//   input_file.read(reinterpret_cast<char*>(&num_cols), sizeof(uint32_t));
+//   dimension = (size_t)num_cols;
+//   if (expected_dimension > 0 && dimension != expected_dimension) {
+//     throw std::runtime_error("dimension different than expected: " + std::to_string(dimension));
+//   }
+
+//   // Get the file size to determine how many vectors are in the file
+//   input_file.seekg(0, std::ios::end);
+//   size_t file_size = input_file.tellg();
+//   input_file.seekg(2 * sizeof(uint32_t), std::ios::beg);  // Go back to just after the rows/cols
+//   if (dataset_size != (file_size) / (dimension * sizeof(int8_t))) {
+//     throw std::runtime_error("i8bin load: file size does not match num_rows / num_cols / data type");
+//   }
+
+//   // Try to allocate space
+//   try {
+//     data = new data_t[dataset_size * dimension];
+//   } catch (const std::bad_alloc& e) {
+//     throw std::runtime_error("Allocation failed, num_bytes = " +
+//                              std::to_string(dataset_size * dimension * sizeof(data_t)));
+//   }
+
+//   // Read all the vectors, converting int8_t to data_t
+//   std::vector<int8_t> temp_vec(dimension);
+//   for (size_t i = 0; i < dataset_size; ++i) {
+//     input_file.read(reinterpret_cast<char*>(temp_vec.data()), dimension * sizeof(int8_t));
+//     for (size_t d = 0; d < dimension; d++) {
+//       data[i * dimension + d] = static_cast<data_t>(temp_vec[d]);
+//     }
+//   }
+
+//   input_file.close();
+//   return;
+// }
+
+
+// MARK: LOAD I8BIN
+/* Load a dataset stored as type int8_t */
 template <typename data_t>
 void load_file_i8bin(std::string path, data_t*& data, size_t& dataset_size, size_t& dimension) {
-  size_t expected_dataset_size = dataset_size;
-  size_t expected_dimension = dimension;
+  const size_t expected_dataset_size = dataset_size;
+  const size_t expected_dimension = dimension;
+  size_t chunk_rows = 100000;
 
-  // Open the file
   std::ifstream input_file(path, std::ios::binary);
   if (!input_file.is_open()) {
     throw std::runtime_error("Unable to open file: " + path);
   }
 
-  // Read the num rows (first 4 bytes, i.e., an uint32_t)
-  uint32_t num_rows;
+  uint32_t num_rows = 0;
+  uint32_t num_cols = 0;
+
   input_file.read(reinterpret_cast<char*>(&num_rows), sizeof(uint32_t));
-  dataset_size = (size_t)num_rows;
-  if (expected_dataset_size > 0 && dataset_size != expected_dataset_size) {
-    throw std::runtime_error("dataset_size different than expected: " + std::to_string(dataset_size));
+  if (!input_file) {
+    throw std::runtime_error("Failed to read num_rows from: " + path);
   }
 
-  // Read the num cols (first 4 bytes, i.e., an uint32_t)
-  uint32_t num_cols;
   input_file.read(reinterpret_cast<char*>(&num_cols), sizeof(uint32_t));
-  dimension = (size_t)num_cols;
+  if (!input_file) {
+    throw std::runtime_error("Failed to read num_cols from: " + path);
+  }
+
+  dataset_size = static_cast<size_t>(num_rows);
+  dimension = static_cast<size_t>(num_cols);
+
+  if (expected_dataset_size > 0 && dataset_size != expected_dataset_size) {
+    throw std::runtime_error(
+        "dataset_size different than expected: got " +
+        std::to_string(dataset_size) + ", expected " +
+        std::to_string(expected_dataset_size));
+  }
+
   if (expected_dimension > 0 && dimension != expected_dimension) {
-    throw std::runtime_error("dimension different than expected: " + std::to_string(dimension));
+    throw std::runtime_error(
+        "dimension different than expected: got " +
+        std::to_string(dimension) + ", expected " +
+        std::to_string(expected_dimension));
   }
 
-  // Get the file size to determine how many vectors are in the file
+  if (dataset_size == 0 || dimension == 0) {
+    throw std::runtime_error("Invalid i8bin file: dataset_size or dimension is zero");
+  }
+
   input_file.seekg(0, std::ios::end);
-  size_t file_size = input_file.tellg();
-  input_file.seekg(2 * sizeof(uint32_t), std::ios::beg);  // Go back to just after the rows/cols
-  if (dataset_size != (file_size) / (dimension * sizeof(int8_t))) {
-    throw std::runtime_error("i8bin load: file size does not match num_rows / num_cols / data type");
+  const size_t file_size = static_cast<size_t>(input_file.tellg());
+
+  const size_t header_bytes = 2 * sizeof(uint32_t);
+  const size_t expected_data_bytes = dataset_size * dimension * sizeof(int8_t);
+  const size_t expected_file_size = header_bytes + expected_data_bytes;
+
+  if (file_size != expected_file_size) {
+    throw std::runtime_error(
+        "i8bin load: file size mismatch. Got " +
+        std::to_string(file_size) + " bytes, expected " +
+        std::to_string(expected_file_size) + " bytes");
   }
 
-  // Try to allocate space
+  input_file.seekg(static_cast<std::streamoff>(header_bytes), std::ios::beg);
+
+  const size_t total_values = dataset_size * dimension;
+
   try {
-    data = new data_t[dataset_size * dimension];
-  } catch (const std::bad_alloc& e) {
-    throw std::runtime_error("Allocation failed, num_bytes = " +
-                             std::to_string(dataset_size * dimension * sizeof(data_t)));
+    data = new data_t[total_values];
+  } catch (const std::bad_alloc&) {
+    throw std::runtime_error(
+        "Allocation failed, num_bytes = " +
+        std::to_string(total_values * sizeof(data_t)));
   }
 
-  // Read all the vectors, converting int8_t to data_t
-  std::vector<int8_t> temp_vec(dimension);
-  for (size_t i = 0; i < dataset_size; ++i) {
-    input_file.read(reinterpret_cast<char*>(temp_vec.data()), dimension * sizeof(int8_t));
-    for (size_t d = 0; d < dimension; d++) {
-      data[i * dimension + d] = static_cast<data_t>(temp_vec[d]);
+  if (chunk_rows == 0) {
+    chunk_rows = 100000;
+  }
+
+  const size_t chunk_values = chunk_rows * dimension;
+  std::vector<int8_t> raw_chunk(chunk_values);
+
+  size_t rows_loaded = 0;
+
+  while (rows_loaded < dataset_size) {
+    const size_t rows_this_chunk =
+        std::min(chunk_rows, dataset_size - rows_loaded);
+
+    const size_t values_this_chunk = rows_this_chunk * dimension;
+    const size_t bytes_this_chunk = values_this_chunk * sizeof(int8_t);
+
+    input_file.read(reinterpret_cast<char*>(raw_chunk.data()),
+                    static_cast<std::streamsize>(bytes_this_chunk));
+
+    if (!input_file) {
+      delete[] data;
+      data = nullptr;
+      throw std::runtime_error("Failed while reading i8bin data from: " + path);
     }
-  }
 
-  input_file.close();
-  return;
+    data_t* out = data + rows_loaded * dimension;
+
+    for (size_t i = 0; i < values_this_chunk; ++i) {
+      out[i] = static_cast<data_t>(raw_chunk[i]);
+    }
+
+    rows_loaded += rows_this_chunk;
+  }
 }
 
 // MARK: LOAD U8BIN
@@ -817,6 +926,7 @@ void load_file_u8bin(std::string path, data_t*& data, size_t& dataset_size, size
   input_file.close();
   return;
 }
+
 
 // MARK: LOAD FBIN
 /* Load a dataset stored as type float */

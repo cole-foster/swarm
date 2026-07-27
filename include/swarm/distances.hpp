@@ -157,6 +157,48 @@ class SpaceInterface {
 |=======================================================================================================================
 */
 
+// Squared L2 distance between two float vectors.
+inline float distance_L2(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
+  const float* a = (float*) pVect1v;
+  const float* b = (float*) pVect2v;
+  unsigned dim = unsigned(*((size_t*) qty_ptr));
+
+#if defined(__AVX512F__)
+  const unsigned simd_dim = (dim / 16) * 16;
+  __m512 sum = _mm512_setzero_ps();
+
+  unsigned i = 0;
+  for (; i < simd_dim; i += 16) {
+    __m512 va = _mm512_loadu_ps(a + i);
+    __m512 vb = _mm512_loadu_ps(b + i);
+    __m512 diff = _mm512_sub_ps(va, vb);
+    sum = _mm512_fmadd_ps(diff, diff, sum);
+  }
+
+  alignas(64) float tmp[16];
+  _mm512_storeu_ps(tmp, sum);
+
+  float result = 0.0f;
+  for (unsigned j = 0; j < 16; ++j) {
+    result += tmp[j];
+  }
+
+  for (; i < dim; ++i) {
+    float diff = a[i] - b[i];
+    result += diff * diff;
+  }
+
+  return result;
+#else
+  float result = 0.0f;
+  for (unsigned i = 0; i < dim; ++i) {
+    float diff = a[i] - b[i];
+    result += diff * diff;
+  }
+  return result;
+#endif
+}
+
 static float L2Sqr(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
   float* pVect1 = (float*)pVect1v;
   float* pVect2 = (float*)pVect2v;
@@ -357,35 +399,35 @@ class L2Space : public SpaceInterface<float> {
 
  public:
   L2Space(size_t dim) {
-    fstdistfunc_ = L2Sqr;
+    fstdistfunc_ = distance_L2;// L2Sqr;
 
-#if defined(USE_SSE) || defined(USE_AVX) || defined(USE_AVX512)
-    // printf(" * using SSE / AVX / AVX512\n");
+// #if defined(USE_SSE) || defined(USE_AVX) || defined(USE_AVX512)
+//     // printf(" * using SSE / AVX / AVX512\n");
 
-  #if defined(USE_AVX512)
-    // printf(" * Capable of AVX512\n");
-    if (AVX512Capable()) {
-      L2SqrSIMD16Ext = L2SqrSIMD16ExtAVX512;
-    } else if (AVXCapable()) {
-      L2SqrSIMD16Ext = L2SqrSIMD16ExtAVX;
-    }
-  #elif defined(USE_AVX)
-    // printf(" * Capable of AVX\n");
-    if (AVXCapable()) {
-      L2SqrSIMD16Ext = L2SqrSIMD16ExtAVX;
-    }
-  #endif
+//   #if defined(USE_AVX512)
+//     // printf(" * Capable of AVX512\n");
+//     if (AVX512Capable()) {
+//       L2SqrSIMD16Ext = L2SqrSIMD16ExtAVX512;
+//     } else if (AVXCapable()) {
+//       L2SqrSIMD16Ext = L2SqrSIMD16ExtAVX;
+//     }
+//   #elif defined(USE_AVX)
+//     // printf(" * Capable of AVX\n");
+//     if (AVXCapable()) {
+//       L2SqrSIMD16Ext = L2SqrSIMD16ExtAVX;
+//     }
+//   #endif
 
-    if (dim % 16 == 0) {
-      fstdistfunc_ = L2SqrSIMD16Ext;
-    } else if (dim % 4 == 0) {
-      fstdistfunc_ = L2SqrSIMD4Ext;
-    } else if (dim > 16) {
-      fstdistfunc_ = L2SqrSIMD16ExtResiduals;
-    } else if (dim > 4) {
-      fstdistfunc_ = L2SqrSIMD4ExtResiduals;
-    }
-#endif
+//     if (dim % 16 == 0) {
+//       fstdistfunc_ = L2SqrSIMD16Ext;
+//     } else if (dim % 4 == 0) {
+//       fstdistfunc_ = L2SqrSIMD4Ext;
+//     } else if (dim > 16) {
+//       fstdistfunc_ = L2SqrSIMD16ExtResiduals;
+//     } else if (dim > 4) {
+//       fstdistfunc_ = L2SqrSIMD4ExtResiduals;
+//     }
+// #endif
     dim_ = dim;
     data_size_ = dim * sizeof(float);
   }
@@ -481,6 +523,45 @@ class L2SpaceI : public SpaceInterface<int> {
 ||
 |=======================================================================================================================
 */
+
+// Inner-product distance = 1 - dot(a, b).
+inline float distance_IP(const void* pVect1v, const void* pVect2v, const void* qty_ptr) {
+  const float* a = (float*) pVect1v;
+  const float* b = (float*) pVect2v;
+  unsigned dim = unsigned(*((size_t*) qty_ptr));
+
+#if defined(__AVX512F__)
+  const unsigned simd_dim = (dim / 16) * 16;
+  __m512 sum = _mm512_setzero_ps();
+
+  unsigned i = 0;
+  for (; i < simd_dim; i += 16) {
+    __m512 va = _mm512_loadu_ps(a + i);
+    __m512 vb = _mm512_loadu_ps(b + i);
+    sum = _mm512_fmadd_ps(va, vb, sum);
+  }
+
+  alignas(64) float tmp[16];
+  _mm512_storeu_ps(tmp, sum);
+
+  float dot = 0.0f;
+  for (unsigned j = 0; j < 16; ++j) {
+    dot += tmp[j];
+  }
+
+  for (; i < dim; ++i) {
+    dot += a[i] * b[i];
+  }
+
+  return 1.0f - dot;
+#else
+  float dot = 0.0f;
+  for (unsigned i = 0; i < dim; ++i) {
+    dot += a[i] * b[i];
+  }
+  return 1.0f - dot;
+#endif
+}
 
 static float InnerProduct(const void* pVect1, const void* pVect2, const void* qty_ptr) {
   size_t qty = *((size_t*)qty_ptr);
@@ -808,55 +889,55 @@ class InnerProductSpace : public SpaceInterface<float> {
 
  public:
   InnerProductSpace(size_t dim) {
-    fstdistfunc_ = InnerProductDistance;
+    fstdistfunc_ = distance_IP; //InnerProductDistance;
 
-    // printf("Specifying vectorization level...\n");
-#if defined(USE_AVX) || defined(USE_SSE) || defined(USE_AVX512)
-    // printf(" * using SSE / AVX / AVX512\n");
+//     // printf("Specifying vectorization level...\n");
+// #if defined(USE_AVX) || defined(USE_SSE) || defined(USE_AVX512)
+//     // printf(" * using SSE / AVX / AVX512\n");
 
-  #if defined(USE_AVX512)
-    // printf(" * Capable of AVX512\n");
-    if (AVX512Capable()) {
-      // printf("   - Using InnerProductSIMD16ExtAVX512\n");
-      InnerProductSIMD16Ext = InnerProductSIMD16ExtAVX512;
-      InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtAVX512;
-    } else if (AVXCapable()) {
-      // printf("   - Using InnerProductSIMD16ExtAVX\n");
-      InnerProductSIMD16Ext = InnerProductSIMD16ExtAVX;
-      InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtAVX;
-    }
-  #elif defined(USE_AVX)
-    // printf(" * Capable of AVX (SIMD16)\n");
-    if (AVXCapable()) {
-      // printf("   - Using InnerProductSIMD16ExtAVX\n");
-      InnerProductSIMD16Ext = InnerProductSIMD16ExtAVX;
-      InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtAVX;
-    }
-  #endif
-  #if defined(USE_AVX)
-    // printf(" * Capable of AVX (SIMD4)\n");
-    if (AVXCapable()) {
-      // printf("   - Using InnerProductSIMD4ExtAVX\n");
-      InnerProductSIMD4Ext = InnerProductSIMD4ExtAVX;
-      InnerProductDistanceSIMD4Ext = InnerProductDistanceSIMD4ExtAVX;
-    }
-  #endif
+//   #if defined(USE_AVX512)
+//     // printf(" * Capable of AVX512\n");
+//     if (AVX512Capable()) {
+//       // printf("   - Using InnerProductSIMD16ExtAVX512\n");
+//       InnerProductSIMD16Ext = InnerProductSIMD16ExtAVX512;
+//       InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtAVX512;
+//     } else if (AVXCapable()) {
+//       // printf("   - Using InnerProductSIMD16ExtAVX\n");
+//       InnerProductSIMD16Ext = InnerProductSIMD16ExtAVX;
+//       InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtAVX;
+//     }
+//   #elif defined(USE_AVX)
+//     // printf(" * Capable of AVX (SIMD16)\n");
+//     if (AVXCapable()) {
+//       // printf("   - Using InnerProductSIMD16ExtAVX\n");
+//       InnerProductSIMD16Ext = InnerProductSIMD16ExtAVX;
+//       InnerProductDistanceSIMD16Ext = InnerProductDistanceSIMD16ExtAVX;
+//     }
+//   #endif
+//   #if defined(USE_AVX)
+//     // printf(" * Capable of AVX (SIMD4)\n");
+//     if (AVXCapable()) {
+//       // printf("   - Using InnerProductSIMD4ExtAVX\n");
+//       InnerProductSIMD4Ext = InnerProductSIMD4ExtAVX;
+//       InnerProductDistanceSIMD4Ext = InnerProductDistanceSIMD4ExtAVX;
+//     }
+//   #endif
 
-    // printf(" * dimensionality-based vectorization function: \n");
-    if (dim % 16 == 0) {
-      // printf("   - divisible by 16\n");
-      fstdistfunc_ = InnerProductDistanceSIMD16Ext;
-    } else if (dim % 4 == 0) {
-      // printf("   - divisible by 4\n");
-      fstdistfunc_ = InnerProductDistanceSIMD4Ext;
-    } else if (dim > 16) {
-      // printf("   - greater than 16\n");
-      fstdistfunc_ = InnerProductDistanceSIMD16ExtResiduals;
-    } else if (dim > 4) {
-      // printf("   - greater than 4\n");
-      fstdistfunc_ = InnerProductDistanceSIMD4ExtResiduals;
-    }
-#endif
+//     // printf(" * dimensionality-based vectorization function: \n");
+//     if (dim % 16 == 0) {
+//       // printf("   - divisible by 16\n");
+//       fstdistfunc_ = InnerProductDistanceSIMD16Ext;
+//     } else if (dim % 4 == 0) {
+//       // printf("   - divisible by 4\n");
+//       fstdistfunc_ = InnerProductDistanceSIMD4Ext;
+//     } else if (dim > 16) {
+//       // printf("   - greater than 16\n");
+//       fstdistfunc_ = InnerProductDistanceSIMD16ExtResiduals;
+//     } else if (dim > 4) {
+//       // printf("   - greater than 4\n");
+//       fstdistfunc_ = InnerProductDistanceSIMD4ExtResiduals;
+//     }
+// #endif
     // printf(" * done!\n");
     dim_ = dim;
     data_size_ = dim * sizeof(float);
