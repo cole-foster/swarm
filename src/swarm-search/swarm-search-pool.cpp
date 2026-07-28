@@ -127,6 +127,11 @@ void ThreadPool::search(const std::vector<const data_t*>& queries, worker_fn_t w
 
 #ifdef _PIN_THREADS
     size_t cid = tid;
+    // only want 16 threads per numa core, for normalization between 32-core and 48-core
+    if (cid >= 16) {
+      cid = NUMA_CORES + (cid - 16);
+    }
+
     CPU_ZERO(&cpu_set);
     CPU_SET(cid, &cpu_set);
     if (pthread_setaffinity_np(threads_[tid], sizeof(cpu_set_t), &cpu_set) != 0)

@@ -35,8 +35,9 @@ double percentile(const std::vector<double>& values, double pct) {
 
 double other_compute_ms(const swarm::ThreadProfile& profile) {
   const uint64_t accounted =
-      profile.distance_ns + profile.atomic_ns + profile.merge_wait_ns +
-      profile.merge_ns + profile.barrier_ns;
+      profile.distance_ns + profile.visited_list_ns + profile.beam_ns +
+      profile.atomic_ns + profile.merge_wait_ns + profile.merge_ns +
+      profile.barrier_ns;
   return static_cast<double>(profile.query_ns > accounted ? profile.query_ns - accounted : 0) * NS_TO_MS;
 }
 
@@ -68,6 +69,7 @@ int main(int argc, char** argv) {
   size_t max_steps = 10000;
   size_t max_neighbors = 0;
   size_t max_tally = 0;
+  bool no_profile = false;
 
   app.add_option("-D,--dataset_name", dataset_name, "Dataset name understood by datasets.hpp")->required();
   app.add_option("-P,--dataset_path", dataset_path, "Base-vector file")->required();
@@ -90,7 +92,10 @@ int main(int argc, char** argv) {
   app.add_option("--max_steps", max_steps, "Maximum expansions attempted by each worker");
   app.add_option("--max_neighbors", max_neighbors, "Neighbors inspected per expansion; 0 means all");
   app.add_option("-M,--max_tally", max_tally, "Team tally termination threshold; 0 disables it");
+  app.add_flag("--no-profile", no_profile,
+               "Disable fine-grained timing and run only throughput/latency measurement");
   CLI11_PARSE(app, argc, argv);
+  const bool profile_enabled = !no_profile;
 
   if (num_threads_per_team == 0 || num_teams == 0) {
     throw std::runtime_error("num_threads_per_team and num_teams must both be positive");
@@ -162,8 +167,9 @@ int main(int argc, char** argv) {
 
   searcher.metrics_distance_computations_.store(0);
   searcher.metrics_hops_.store(0);
-  searcher.enable_profiling();
-  std::cout << "Profiling " << queries.size() << " queries with "
+  searcher.enable_profiling(profile_enabled);
+  std::cout << (profile_enabled ? "Profiling " : "Running ") << queries.size()
+            << " queries with "
             << num_threads_per_team << " threads/team, " << num_teams
             << " team(s), and beam width " << beam_width << "...\n";
   const auto wall_start = std::chrono::steady_clock::now();
@@ -189,18 +195,21 @@ int main(int argc, char** argv) {
 
   thread_out
       << "query_id,team_id,thread_id,worker_id,query_latency_ms,thread_query_ms,"
-         "init_phase_ms,search_phase_ms,distance_ms,atomic_ms,merge_wait_ms,"
-         "merge_ms,barrier_ms,other_compute_ms,distance_computations,"
+         "init_phase_ms,search_phase_ms,distance_ms,visited_list_ms,beam_ms,"
+         "atomic_ms,merge_wait_ms,merge_ms,barrier_ms,other_compute_ms,distance_computations,"
          "explored_nodes,visited_nodes,visited_attempts,visited_collisions,"
          "merge_candidates\n";
   query_out
       << "query_id,team_id,query_latency_ms,max_thread_ms,sum_thread_ms,"
-         "sum_distance_ms,sum_atomic_ms,sum_merge_wait_ms,sum_merge_ms,"
+         "sum_distance_ms,sum_visited_list_ms,sum_beam_ms,sum_atomic_ms,"
+         "sum_merge_wait_ms,sum_merge_ms,"
          "sum_barrier_ms,sum_other_compute_ms,distance_computations,"
          "explored_nodes,visited_nodes,visited_attempts,visited_collisions\n";
 
   uint64_t total_thread_ns = 0;
   uint64_t total_distance_ns = 0;
+  uint64_t total_visited_list_ns = 0;
+  uint64_t total_beam_ns = 0;
   uint64_t total_atomic_ns = 0;
   uint64_t total_merge_wait_ns = 0;
   uint64_t total_merge_ns = 0;
@@ -210,10 +219,12 @@ int main(int argc, char** argv) {
   size_t total_visited = 0;
   size_t total_attempts = 0;
 
-  for (size_t q = 0; q < queries.size(); q++) {
+  for (size_t q = 0; profile_enabled && q < queries.size(); q++) {
     double max_thread_ms = 0.0;
     double sum_thread_ms = 0.0;
     double sum_distance_ms = 0.0;
+    double sum_visited_list_ms = 0.0;
+    double sum_beam_ms = 0.0;
     double sum_atomic_ms = 0.0;
     double sum_merge_wait_ms = 0.0;
     double sum_merge_ms = 0.0;
@@ -232,6 +243,8 @@ int main(int argc, char** argv) {
 
       const double thread_ms = profile.query_ns * NS_TO_MS;
       const double distance_ms = profile.distance_ns * NS_TO_MS;
+      const double visited_list_ms = profile.visited_list_ns * NS_TO_MS;
+      const double beam_ms = profile.beam_ns * NS_TO_MS;
       const double atomic_ms = profile.atomic_ns * NS_TO_MS;
       const double merge_wait_ms = profile.merge_wait_ns * NS_TO_MS;
       const double merge_ms = profile.merge_ns * NS_TO_MS;
@@ -242,7 +255,8 @@ int main(int argc, char** argv) {
       thread_out << q << "," << profile.team_id << "," << profile.thread_id << ","
                  << profile.worker_id << "," << latencies[q] << "," << thread_ms << ","
                  << profile.init_ns * NS_TO_MS << "," << profile.search_ns * NS_TO_MS << ","
-                 << distance_ms << "," << atomic_ms << "," << merge_wait_ms << ","
+                 << distance_ms << "," << visited_list_ms << "," << beam_ms << ","
+                 << atomic_ms << "," << merge_wait_ms << ","
                  << merge_ms << "," << barrier_ms << "," << other_ms << ","
                  << profile.distance_computations << "," << profile.explored_nodes << ","
                  << profile.visited_nodes << "," << profile.visited_attempts << ","
@@ -252,6 +266,8 @@ int main(int argc, char** argv) {
       max_thread_ms = std::max(max_thread_ms, thread_ms);
       sum_thread_ms += thread_ms;
       sum_distance_ms += distance_ms;
+      sum_visited_list_ms += visited_list_ms;
+      sum_beam_ms += beam_ms;
       sum_atomic_ms += atomic_ms;
       sum_merge_wait_ms += merge_wait_ms;
       sum_merge_ms += merge_ms;
@@ -264,6 +280,8 @@ int main(int argc, char** argv) {
 
       total_thread_ns += profile.query_ns;
       total_distance_ns += profile.distance_ns;
+      total_visited_list_ns += profile.visited_list_ns;
+      total_beam_ns += profile.beam_ns;
       total_atomic_ns += profile.atomic_ns;
       total_merge_wait_ns += profile.merge_wait_ns;
       total_merge_ns += profile.merge_ns;
@@ -276,30 +294,46 @@ int main(int argc, char** argv) {
 
     query_out << q << "," << query_team << "," << latencies[q] << ","
               << max_thread_ms << "," << sum_thread_ms << "," << sum_distance_ms << ","
+              << sum_visited_list_ms << "," << sum_beam_ms << ","
               << sum_atomic_ms << "," << sum_merge_wait_ms << "," << sum_merge_ms << ","
               << sum_barrier_ms << "," << sum_other_ms << "," << query_distances << ","
               << query_explored << "," << query_visited << "," << query_attempts << ","
               << query_attempts - query_visited << "\n";
   }
 
-  const uint64_t accounted_ns = total_distance_ns + total_atomic_ns +
-                                total_merge_wait_ns + total_merge_ns + total_barrier_ns;
+  if (!profile_enabled) {
+    total_distances = searcher.metrics_distance_computations_.load();
+    const size_t total_hops = searcher.metrics_hops_.load();
+    const size_t initialization_hops = queries.size() * num_threads_per_team;
+    total_explored =
+        total_hops > initialization_hops ? total_hops - initialization_hops : 0;
+  }
+
+  const uint64_t accounted_ns =
+      total_distance_ns + total_visited_list_ns + total_beam_ns + total_atomic_ns +
+      total_merge_wait_ns + total_merge_ns + total_barrier_ns;
   const uint64_t total_other_ns =
       total_thread_ns > accounted_ns ? total_thread_ns - accounted_ns : 0;
   const double denominator = total_thread_ns == 0 ? 1.0 : static_cast<double>(total_thread_ns);
+  const double visited_list_ns_per_attempt =
+      total_attempts == 0
+          ? 0.0
+          : static_cast<double>(total_visited_list_ns) / total_attempts;
   const double mean_latency =
       std::accumulate(latencies.begin(), latencies.end(), 0.0) / latencies.size();
 
   summary_out
-      << "dataset,num_queries,k,num_threads_per_team,num_teams,beam_width,"
+      << "dataset,profiling_enabled,num_queries,k,num_threads_per_team,num_teams,beam_width,"
          "max_beam_width,max_steps,max_neighbors,max_tally,recall,wall_seconds,"
          "throughput_qps,latency_mean_ms,latency_p50_ms,latency_p95_ms,"
          "latency_p99_ms,distance_computations_per_query,explored_nodes_per_query,"
          "visited_nodes_per_query,visited_attempts_per_query,visited_collision_rate,"
-         "distance_time_pct,atomic_time_pct,merge_wait_time_pct,merge_time_pct,"
+         "distance_time_pct,visited_list_time_pct,beam_time_pct,"
+         "visited_list_ns_per_attempt,atomic_time_pct,merge_wait_time_pct,merge_time_pct,"
          "barrier_time_pct,other_compute_time_pct\n";
   summary_out
-      << dataset_name << "," << queries.size() << "," << k << ","
+      << dataset_name << "," << (profile_enabled ? 1 : 0) << ","
+      << queries.size() << "," << k << ","
       << num_threads_per_team << "," << num_teams << "," << beam_width << ","
       << params.max_beam_width << "," << max_steps << "," << max_neighbors << ","
       << max_tally << "," << recall << "," << wall_seconds << ","
@@ -313,6 +347,9 @@ int main(int argc, char** argv) {
       << (total_attempts == 0 ? 0.0
                               : static_cast<double>(total_attempts - total_visited) / total_attempts)
       << "," << 100.0 * total_distance_ns / denominator
+      << "," << 100.0 * total_visited_list_ns / denominator
+      << "," << 100.0 * total_beam_ns / denominator
+      << "," << visited_list_ns_per_attempt
       << "," << 100.0 * total_atomic_ns / denominator
       << "," << 100.0 * total_merge_wait_ns / denominator
       << "," << 100.0 * total_merge_ns / denominator
@@ -332,13 +369,21 @@ int main(int argc, char** argv) {
             << ", visited attempts=" << static_cast<double>(total_attempts) / queries.size()
             << "\n";
   if (recall >= 0.0) std::cout << "Recall@" << k << ": " << recall << "\n";
-  std::cout << "Worker-time breakdown: distance=" << 100.0 * total_distance_ns / denominator
-            << "%, atomic=" << 100.0 * total_atomic_ns / denominator
-            << "%, merge wait=" << 100.0 * total_merge_wait_ns / denominator
-            << "%, merge=" << 100.0 * total_merge_ns / denominator
-            << "%, barrier=" << 100.0 * total_barrier_ns / denominator
-            << "%, other compute=" << 100.0 * total_other_ns / denominator << "%\n"
-            << "Wrote " << output_prefix << "-{summary,queries,threads}.csv\n";
+  if (profile_enabled) {
+    std::cout << "Worker-time breakdown: distance="
+              << 100.0 * total_distance_ns / denominator
+              << "%, visited list=" << 100.0 * total_visited_list_ns / denominator
+              << "% (" << visited_list_ns_per_attempt << " ns/attempt)"
+              << ", beam=" << 100.0 * total_beam_ns / denominator
+              << "%, tally atomics=" << 100.0 * total_atomic_ns / denominator
+              << "%, merge wait=" << 100.0 * total_merge_wait_ns / denominator
+              << "%, merge=" << 100.0 * total_merge_ns / denominator
+              << "%, barrier=" << 100.0 * total_barrier_ns / denominator
+              << "%, other compute=" << 100.0 * total_other_ns / denominator << "%\n";
+  } else {
+    std::cout << "Detailed profiling disabled; timing and visited-attempt fields are zero.\n";
+  }
+  std::cout << "Wrote " << output_prefix << "-{summary,queries,threads}.csv\n";
 
   return 0;
 }

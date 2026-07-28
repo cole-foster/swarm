@@ -1,0 +1,2 @@
+Algorithm,Threads Per Query,Num Threads,Throughput,Ave Latency,Ave Distances,Ave Explored,Ave Visited,Ave Visited Attempts,Visited Collision Rate,Recall,distance_time_pct,visited_list_time_pct,beam_time_pct,visited_list_ns_per_attempt,atomic_time_pct,merge_wait_time_pct,merge_time_pct,barrier_time_pct,other_compute_time_pct,Beam Width,Max Beam Width,Max Steps,Max Neighbors,Num Queries
+BEAM,1,32,16515.038793,1.857298,7549.253000,222.431000,7527.253000,12037.173000,0.374666,0.990000,0.000000,0.000000,0.000000,0.000000,0,0,0,0,0.000000,217,217,10000,0,1000

@@ -11,8 +11,9 @@
 #include <swarm/common.hpp>
 #include <swarm/dataset.hpp>
 #include <swarm/graph.hpp>
-#include <swarm/start-nodes.hpp>
 #include <swarm/list.hpp>
+#include <swarm/queue.hpp>
+#include <swarm/start-nodes.hpp>
 
 #include <atomic>
 #include <pthread.h>
@@ -24,6 +25,17 @@ namespace swarm {
 struct BeamSearchContext;
 struct BeamSearchThreadPool;
 class BeamSearch;
+
+struct BeamSearchStats {
+  size_t distance_computations{0};
+  size_t explored_nodes{0};
+  size_t visited_attempts{0};
+  size_t visited_nodes{0};
+  uint64_t query_ns{0};
+  uint64_t distance_ns{0};
+  uint64_t visited_list_ns{0};
+  uint64_t beam_ns{0};
+};
 
 // MARK: Context
 // Per-thread struct to hold data, persistent across searches
@@ -100,7 +112,8 @@ class BeamSearch {
   ~BeamSearch();
 
   // set search-time parameters
-  void set_params(size_t k, size_t beam_width, size_t max_steps = 10000);
+  void set_params(size_t k, size_t beam_width, size_t max_steps = 10000,
+                  size_t max_neighbors = 0, size_t max_beam_width = 0);
 
   // search functions
   void search(const data_t* query, std::vector<pair_t>& results, double& latency);
@@ -111,12 +124,24 @@ class BeamSearch {
   void spawn_threads(size_t num_threads);
   void kill_threads();
 
+  void enable_profiling(bool enabled = true) { profiling_enabled_ = enabled; }
+  bool profiling_enabled() const { return profiling_enabled_; }
+
   // beam search function
-  std::priority_queue<pair_t> beam_search_(const data_t* query, TagArray& visited_list) const;
+  Beam beam_search_(const data_t* query, TagArray& visited_list,
+                    BeamSearchStats* stats = nullptr) const;
 
   // access
   size_t get_dataset_size() const { return dataset_size_; }
   size_t get_k() const { return k_; }
+  const std::vector<BeamSearchStats>& get_query_stats() const { return query_stats_; }
+  void set_query_stats(size_t query_id, const BeamSearchStats& stats) const {
+    query_stats_.at(query_id) = stats;
+  }
+  void reset_query_stats(size_t num_queries) const {
+    query_stats_.clear();
+    query_stats_.resize(num_queries);
+  }
 
  private:
   // compute distances
@@ -149,8 +174,12 @@ class BeamSearch {
   // search time params
   size_t k_{1};
   size_t beam_width_{1};
+  size_t max_beam_width_{1};
   size_t max_steps_{1000};
+  size_t max_neighbors_{0};
   TagArray* visited_list_{nullptr};
+  mutable std::vector<BeamSearchStats> query_stats_{};
+  bool profiling_enabled_{false};
 
   // threads
   size_t num_threads_ = 1;
@@ -160,6 +189,6 @@ class BeamSearch {
 
 
 // declaring the thread function
-void* thread_main(void* arg);
+void* beam_thread_main(void* arg);
 
 };  // namespace swarm

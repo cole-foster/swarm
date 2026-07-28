@@ -118,8 +118,24 @@ TEAM_VEC=(32 16 8 4 2 1)
 TALLY_VEC=(0 0 0 0 0 0)
 # TALLY_VEC=(1 2 3 6 12 24)
 
-echo ">>>>  RUNNING  <<<<"
-./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}"\
-  --gn $GRAPH_NAME -G $GRAPH_PATH  --method "TEST" \
-  -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -T 1000 \
-  -o $RESULTS_DIR 2>&1 | tee -a $OUT
+
+# echo ">>>>  RUNNING SWARM SEARCH <<<<"
+# ./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}"\
+#   --gn $GRAPH_NAME -G $GRAPH_PATH  --method "TEST" \
+#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -T 1000 \
+#   -o $RESULTS_DIR 2>&1 | tee -a $OUT
+
+
+echo ">>>>  RUNNING BEAM SEARCH <<<<"
+./run_beam \
+  -D $DATASET_NAME \
+  -P "$DATASET_PATH" \
+  -Q "$QUERY_PATH" \
+  --gt_path "$GT_PATH" \
+  --gn $GRAPH_NAME \
+  -G "$GRAPH_PATH" \
+  -k 10 -T 1000 \
+  -n 32 -b 217 \
+  --warmup_queries 1000 \
+  --profile \
+  -o results/msspacev-beam.csv

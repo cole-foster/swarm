@@ -15,8 +15,9 @@ Compile: `cmake -S . -B build` and then `cd build` and `make -j`
 #### Profiling single-stage swarm search
 
 `run_profiling` calls `SwarmSearch::search()` directly with a fixed beam width
-and fixed thread configuration. Detailed profiling is opt-in and does not run
-during the normal `run_swarm` benchmark.
+and fixed thread configuration. Detailed profiling is enabled by default;
+pass `--no-profile` to measure throughput and latency without fine-grained
+timing.
 
 ```bash
 scripts/run-profiling.sh \
@@ -60,10 +61,45 @@ This writes:
 `explored_nodes` counts graph nodes expanded by a worker. `visited_nodes`
 counts successful claims in the team-shared visited set, while
 `visited_attempts` includes both successful claims and collisions.
-`other_compute_ms` is residual worker time after distance evaluation, atomics,
-merge lock waiting, merge work, and barrier waiting; it primarily contains
-graph access, beam operations, and loop/control work.
+`visited_list_ns_per_attempt` provides the directly comparable per-operation
+cost for Swarm's shared `TagArrayShared` and Beam Search's private `TagArray`.
+`other_compute_ms` is residual worker time after distance evaluation,
+visited-list access, beam management, tally atomics, merge lock waiting, merge
+work, and barrier waiting; it primarily contains graph access and loop/control
+work.
 
 Fine-grained timing reads perturb short operations, especially atomics. Use
 the detailed profile for attribution and work counts, and use an uninstrumented
 run plus system profiling tools when reporting absolute production latency.
+
+#### Running the Beam Search baseline
+
+`run_beam` uses the same traversal, start nodes, beam capacity, step limit,
+neighbor limit, result ordering, and core pinning as single-stage Swarm Search.
+Each query uses a private non-atomic `TagArray` and the standard beam-position
+termination rule.
+
+```bash
+build/scripts/run_beam \
+  -D MSSPACEV10M \
+  -P /path/to/base.i8bin \
+  -Q /path/to/query.i8bin \
+  --gt_path /path/to/groundtruth.bin \
+  --gn VAMANA \
+  -G /path/to/graph \
+  -k 10 -T 1000 \
+  -n 24 -b 64 \
+  --warmup_queries 100 \
+  -o results/msspacev-beam.csv
+```
+
+`-n` is the number of independent one-thread queries processed concurrently.
+For a throughput comparison, set it to the same total core count as
+`num_threads_per_team * num_teams` in the Swarm Search run.
+
+Detailed timing is disabled by default so the command can be used for absolute
+throughput and latency comparisons. Add `--profile` to separately time distance
+computations, private `TagArray` operations, and beam operations. The output
+also reports visited-list attempts, collisions, and nanoseconds per attempt.
+Work counters and timers are accumulated in worker-local storage in both modes
+and published once per query.

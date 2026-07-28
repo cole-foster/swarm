@@ -1,23 +1,5 @@
 
 
-# normal swarm search, single graph 
-# add_executable(swarm_main main-swarm.cpp)
-# target_link_libraries(swarm_main PRIVATE swarm)
-# target_compile_options(swarm_main PRIVATE -march=native -O3 -fopenmp)
-
-# two-stage swarm search, also on a single graph
-# add_executable(swarm_two_stage main-swarm-two-stage.cpp)
-# target_link_libraries(swarm_two_stage PRIVATE swarm)
-# target_compile_options(swarm_two_stage PRIVATE -march=native -O3 -fopenmp)
-
-
-
-
-#### INCLUDE SWITCH FOR COMPILING TEST SCRIPTS
-# add_executable(test_ex_starts test-exhaustive-starts.cpp helper.hpp)
-# target_link_libraries(test_ex_starts PRIVATE swarm)
-# target_compile_options(test_ex_starts PRIVATE -march=native -O3 -fopenmp)
-
 #### INCLUDE SWITCH FOR COMPILING TEST SCRIPTS
 add_executable(run_swarm main-run-swarm.cpp helper.hpp)
 target_link_libraries(run_swarm PRIVATE swarm)
@@ -26,6 +8,10 @@ target_compile_options(run_swarm PRIVATE -march=native -O3 -fopenmp)
 add_executable(run_profiling main-profiling.cpp)
 target_link_libraries(run_profiling PRIVATE swarm)
 target_compile_options(run_profiling PRIVATE -march=native -O3 -fopenmp)
+
+add_executable(run_beam main-run-beam.cpp)
+target_link_libraries(run_beam PRIVATE swarm)
+target_compile_options(run_beam PRIVATE -march=native -O3 -fopenmp)
 
 add_executable(test_term test-term.cpp helper.hpp)
 target_link_libraries(test_term PRIVATE swarm)

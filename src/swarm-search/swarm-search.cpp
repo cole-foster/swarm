@@ -174,7 +174,11 @@ Beam SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_
       profile->distance_ns += elapsed_ns(distance_start, profile_clock_t::now());
       profile->distance_computations++;
     }
+
+    profile_clock_t::time_point beam_start;
+    if (profile) beam_start = profile_clock_t::now();
     beam.insert(start_node, dist);
+    if (profile) profile->beam_ns += elapsed_ns(beam_start, profile_clock_t::now());
   }
 
 #ifdef _RECORD_METRICS
@@ -240,11 +244,11 @@ Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, ThreadC
   {  // update the shared list
     auto init_beam = beam.get_beam_vec();
     for (auto v : init_beam) {
-      profile_clock_t::time_point atomic_start;
-      if (profile) atomic_start = profile_clock_t::now();
+      profile_clock_t::time_point visited_start;
+      if (profile) visited_start = profile_clock_t::now();
       const bool inserted = team_list.insert(v.id);
       if (profile) {
-        profile->atomic_ns += elapsed_ns(atomic_start, profile_clock_t::now());
+        profile->visited_list_ns += elapsed_ns(visited_start, profile_clock_t::now());
         profile->visited_attempts++;
         profile->visited_nodes += inserted ? 1 : 0;
       }
@@ -256,7 +260,11 @@ Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, ThreadC
   bool flag_tallied = false;
   size_t num_steps = 0;
   while (++num_steps <= SP_.max_steps) {
+
+    profile_clock_t::time_point beam_start;
+    if (profile) beam_start = profile_clock_t::now();
     size_t beam_pos = beam.get_next_and_mark();
+    if (profile) profile->beam_ns += elapsed_ns(beam_start, profile_clock_t::now());
     if (beam_pos >= beam.size()) break;  // nothing left to explore
 
     /* stopping criteria */
@@ -265,8 +273,10 @@ Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, ThreadC
       const bool terminate = check_termination_(beam_pos, team_tally, flag_tallied);
       profile->atomic_ns += elapsed_ns(atomic_start, profile_clock_t::now());
       if (terminate) break;
-    } else if (check_termination_(beam_pos, team_tally, flag_tallied)) {
-      break;
+    } else {
+      if (check_termination_(beam_pos, team_tally, flag_tallied)) {
+        break;
+      }
     }
 
     /* exploring this node */
@@ -283,11 +293,11 @@ Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, ThreadC
       index_t neighbor_node = neighbors[i];
 
       // skip if already visited (SHARED LIST)
-      profile_clock_t::time_point atomic_start;
-      if (profile) atomic_start = profile_clock_t::now();
+      profile_clock_t::time_point visited_start;
+      if (profile) visited_start = profile_clock_t::now();
       const bool inserted = team_list.insert(neighbor_node);
       if (profile) {
-        profile->atomic_ns += elapsed_ns(atomic_start, profile_clock_t::now());
+        profile->visited_list_ns += elapsed_ns(visited_start, profile_clock_t::now());
         profile->visited_attempts++;
         profile->visited_nodes += inserted ? 1 : 0;
       }
@@ -302,7 +312,9 @@ Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, ThreadC
         profile->distance_computations++;
       }
       local_distances++;
+      if (profile) beam_start = profile_clock_t::now();
       beam.insert(neighbor_node, neighbor_dist);
+      if (profile) profile->beam_ns += elapsed_ns(beam_start, profile_clock_t::now());
     }
   }
 

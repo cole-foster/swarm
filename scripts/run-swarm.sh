@@ -261,14 +261,37 @@ GRAPH_PATH="${GRAPH_DIR}MSSPACEV10M-Vamana-R-64-L-128-a-1.1-two_pass-1.graph"
 # GRAPH_PATH="${GRAPH_DIR}MSSPACEV1B-Vamana-R-64-L-128-a-1.1-two_pass-1.graph"
 
 RECALL_VEC=(0.99)
-WORKERS_VEC=(1 2 4 8 16 32)
-TEAM_VEC=(32 16 8 4 2 1)
+WORKERS_VEC=(1 2 4 8 16)
+TEAM_VEC=(32 16 8 4 2)
 
 # TALLY_VEC=(0 0 0 0 0 0)
 # ./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
 #   --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-BAREBONES" \
 #   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
 #   -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
+
+# TALLY_VEC=(0 0 4 7 13 28) # 80% consensus
+# ./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
+#   --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-C-80" \
+#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
+#   -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
+
+# TALLY_VEC=(0 0 2 4 8) # 50% consensus
+# ./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
+#   --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-C-80" \
+#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
+#   -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
+
+TALLY_VEC=(0 0 2 4 8) # 50% consensus
+DT_VEC=(16 16 16 16 16)
+BT_VEC=(2 2 2 2 2)
+MT_VEC=(0 0 0 0 0)
+./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 10 -a "${RECALL_VEC[@]}" -T 10000 \
+  --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-C-50-2S" \
+  -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -M "${TALLY_VEC[@]}" -b 64 \
+  --dt "${DT_VEC[@]}" --bt "${BT_VEC[@]}" --Mt "${MT_VEC[@]}"  \
+  -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
+
 
 # TALLY_VEC=(0 2 4 7 13 28) # 80% consensus
 # ./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 1 -a "${RECALL_VEC[@]}" -T 10000 \
@@ -284,12 +307,12 @@ TEAM_VEC=(32 16 8 4 2 1)
 #   -M "${TALLY_VEC[@]}" \
 #   -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
 
-TALLY_VEC=(0 0 0 0 0 0) # 80% consensus
-./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 100 -a "${RECALL_VEC[@]}" -T 10000 \
-  --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-K" \
-  -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -b 64 \
-  -M "${TALLY_VEC[@]}" \
-  -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
+# TALLY_VEC=(0 0 0 0 0 0) # 80% consensus
+# ./run_swarm -D $DATASET_NAME -P $DATASET_PATH -Q $QUERY_PATH --gt_path $GT_PATH -k 100 -a "${RECALL_VEC[@]}" -T 10000 \
+#   --gn $GRAPH_NAME -G $GRAPH_PATH --method "SWARM-K" \
+#   -m "${WORKERS_VEC[@]}" -t "${TEAM_VEC[@]}" -b 64 \
+#   -M "${TALLY_VEC[@]}" \
+#   -o $RESULTS_DIR 2>&1 | tee -a $OUTLOG
 
 # TALLY_VEC=(0 0 0 0 0 0)
 # DT_VEC=(0 0 16 16 16 16)

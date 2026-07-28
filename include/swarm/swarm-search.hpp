@@ -47,6 +47,8 @@ struct ThreadProfile {
   uint64_t init_ns{0};
   uint64_t search_ns{0};
   uint64_t distance_ns{0};
+  uint64_t visited_list_ns{0};
+  uint64_t beam_ns{0};
   uint64_t atomic_ns{0};
   uint64_t merge_wait_ns{0};
   uint64_t merge_ns{0};

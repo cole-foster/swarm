@@ -28,13 +28,13 @@ inline BeamSearchContext::BeamSearchContext(const BeamSearch* searcher, BeamSear
 // MARK: Pool
 
 BeamSearchThreadPool::BeamSearchThreadPool(const BeamSearch* searcher, size_t num_threads) : searcher_(searcher) {
-  // check that we have enough cores
+  if (num_threads == 0) throw std::runtime_error("BeamSearch requires at least one thread");
   if (num_threads > MAX_CORES) {
-    printf("Only running up to %u threads, sorry\n", MAX_CORES);
-    num_threads = MAX_CORES;
+    throw std::runtime_error("Error: requested too many threads: MAX_CORES=" +
+                             std::to_string(MAX_CORES) +
+                             ", requested=" + std::to_string(num_threads));
   }
   num_threads_ = num_threads;
-  size_t dataset_size = searcher_->get_dataset_size();
 
   // creating the search context (BeamSearchContext) for each thread (visited list, etc.)
   thread_info_.clear();
@@ -67,6 +67,7 @@ void BeamSearchThreadPool::search(const std::vector<const data_t*>& queries, wor
   results_ = &results;
   latencies.resize(num_queries_);
   latencies_ = &latencies;
+  searcher_->reset_query_stats(num_queries_);
 
   // launching the threads
   cpu_set_t cpu_set;
@@ -77,8 +78,11 @@ void BeamSearchThreadPool::search(const std::vector<const data_t*>& queries, wor
     if (pthread_create(&threads_[tid], NULL, worker_fn, &thread_info_[tid]) != 0)
       throw std::runtime_error("issue creating p_thread #" + std::to_string(tid));
 #ifdef _PIN_THREADS
-    // size_t cid = tid;
-    size_t cid = (tid % 2) * (MAX_CORES / 2) + (tid / 2);  // distribute threads among the numa nodes
+    size_t cid = tid;
+    // only want 16 threads per numa core, for normalization between 32-core and 48-core
+    if (cid >= 16) { 
+      cid = NUMA_CORES + (cid - 16);
+    }
     CPU_ZERO(&cpu_set);
     CPU_SET(cid, &cpu_set);
     if (pthread_setaffinity_np(threads_[tid], sizeof(cpu_set_t), &cpu_set) != 0)
@@ -100,7 +104,7 @@ void BeamSearchThreadPool::search(const std::vector<const data_t*>& queries, wor
 
 // spawn a set of threads, initializing for search
 void BeamSearch::spawn_threads(size_t num_threads) {
-  if (num_threads_ == num_threads) return; // already done
+  if (thread_pool_ && num_threads_ == num_threads) return;
   kill_threads();
   num_threads_ = num_threads;
   thread_pool_ = new BeamSearchThreadPool((this), num_threads_);
@@ -120,27 +124,35 @@ void BeamSearch::search(const std::vector<const data_t*>& queries, std::vector<s
     search_sequential(queries, results, latencies);
     return;
   }
-  thread_pool_->search(queries, thread_main, results, latencies);
+  thread_pool_->search(queries, beam_thread_main, results, latencies);
   return;
 }
 
 
 // main fn the threads continuously run
-void* thread_main(void* arg) {
+void* beam_thread_main(void* arg) {
   BeamSearchContext& ctx = *reinterpret_cast<BeamSearchContext*>(arg);
   BeamSearchThreadPool& pool = *ctx.thread_pool_;
   const BeamSearch& searcher = *ctx.searcher_;
   std::chrono::time_point<std::chrono::high_resolution_clock> tStart, tEnd;
 
   // search over the queries
-  uint q = pool.query_counter_.fetch_add(1, std::memory_order_seq_cst);
+  uint q = pool.query_counter_.fetch_add(1, std::memory_order_relaxed);
   while (q < pool.num_queries_) {
+    // Keep frequently updated counters private to this worker. Publishing them
+    // only once avoids cache-line contention between adjacent query records.
+    BeamSearchStats stats;
     tStart = std::chrono::high_resolution_clock::now();
-    auto candidates = searcher.beam_search_((*pool.queries_)[q], *ctx.visited_list_);
-    utils::queue_to_vec(candidates, (*pool.results_)[q]);
+    Beam candidates =
+        searcher.beam_search_((*pool.queries_)[q], *ctx.visited_list_, &stats);
     tEnd = std::chrono::high_resolution_clock::now();
-    (*pool.latencies_)[q] = std::chrono::duration_cast<std::chrono::duration<double>>(tEnd - tStart).count();
-    q = pool.query_counter_.fetch_add(1);
+    (*pool.results_)[q] = candidates.get_pair_vec();
+    (*pool.latencies_)[q] = std::chrono::duration<double, std::milli>(tEnd - tStart).count();
+    if (searcher.profiling_enabled()) {
+      stats.query_ns = static_cast<uint64_t>((*pool.latencies_)[q] * 1.0e6);
+    }
+    searcher.set_query_stats(q, stats);
+    q = pool.query_counter_.fetch_add(1, std::memory_order_relaxed);
   }
 
   return nullptr;

@@ -5,8 +5,143 @@
 #include <swarm/dataset.hpp>
 #include <doctest.h>
 #include <swarm/graph.hpp>
+#include <swarm/swarm-search.hpp>
 
 using namespace swarm;
+
+namespace {
+
+struct SearchFixture {
+  static constexpr size_t N = 128;
+  static constexpr size_t dim = 8;
+  static constexpr size_t degree = 8;
+
+  std::vector<data_t> data;
+  std::vector<index_t> graph_data;
+  Dataset dataset;
+  Graph graph;
+
+  SearchFixture()
+      : data(N * dim),
+        graph_data(N * (degree + 1)),
+        dataset(data.data(), N, dim, DistanceType::L2),
+        graph(graph_data.data(), N, degree) {
+    for (size_t i = 0; i < N; i++) {
+      for (size_t d = 0; d < dim; d++) {
+        data[i * dim + d] =
+            static_cast<data_t>((i * (d + 3) + d * d) % 97) / 97.0f;
+      }
+      graph_data[i * (degree + 1)] = degree;
+      for (size_t j = 0; j < degree; j++) {
+        graph_data[i * (degree + 1) + j + 1] =
+            static_cast<index_t>((i + j + 1) % N);
+      }
+    }
+  }
+};
+
+void check_same_results(const std::vector<pair_t>& lhs, const std::vector<pair_t>& rhs) {
+  REQUIRE(lhs.size() == rhs.size());
+  for (size_t i = 0; i < lhs.size(); i++) {
+    CHECK(lhs[i].second == rhs[i].second);
+    CHECK(lhs[i].first == doctest::Approx(rhs[i].first));
+  }
+}
+
+}  // namespace
+
+TEST_CASE("BeamSearch matches one-thread SwarmSearch traversal") {
+  SearchFixture fixture;
+  constexpr size_t k = 5;
+  constexpr size_t beam_width = 16;
+  constexpr size_t max_beam_width = 24;
+  constexpr size_t max_steps = 100;
+  constexpr size_t max_neighbors = 4;
+
+  BeamSearch beam_search(&fixture.dataset, &fixture.graph);
+  beam_search.set_params(k, beam_width, max_steps, max_neighbors, max_beam_width);
+  beam_search.enable_profiling();
+
+  SwarmSearch swarm_search(&fixture.dataset, &fixture.graph);
+  SwarmSearchParams params;
+  params.k = k;
+  params.k_top = k;
+  params.beam_width = beam_width;
+  params.max_beam_width = max_beam_width;
+  params.max_steps = max_steps;
+  params.max_neighbors = max_neighbors;
+  swarm_search.set_search_params(params);
+  swarm_search.spawn_threads(1, 1);
+  swarm_search.enable_profiling();
+
+  std::vector<const data_t*> queries;
+  for (index_t q = 0; q < 12; q++) {
+    queries.push_back(fixture.dataset.get_index_data_ptr(q));
+  }
+  std::vector<std::vector<pair_t>> beam_results;
+  std::vector<std::vector<pair_t>> swarm_results;
+  std::vector<double> beam_latencies;
+  std::vector<double> swarm_latencies;
+  beam_search.search_sequential(queries, beam_results, beam_latencies);
+  swarm_search.search(queries, swarm_results, swarm_latencies);
+
+  REQUIRE(beam_search.get_query_stats().size() == queries.size());
+  REQUIRE(swarm_search.get_thread_profiles().size() == queries.size());
+  for (size_t q = 0; q < queries.size(); q++) {
+    check_same_results(beam_results[q], swarm_results[q]);
+    CHECK(beam_latencies[q] >= 0.0);
+    CHECK(beam_search.get_query_stats()[q].distance_computations >= 32);
+    CHECK(beam_search.get_query_stats()[q].explored_nodes > 0);
+    CHECK(beam_search.get_query_stats()[q].distance_computations ==
+          swarm_search.get_thread_profiles()[q].distance_computations);
+    CHECK(beam_search.get_query_stats()[q].explored_nodes ==
+          swarm_search.get_thread_profiles()[q].explored_nodes);
+    CHECK(beam_search.get_query_stats()[q].visited_attempts ==
+          swarm_search.get_thread_profiles()[q].visited_attempts);
+    CHECK(beam_search.get_query_stats()[q].visited_nodes ==
+          swarm_search.get_thread_profiles()[q].visited_nodes);
+    CHECK(swarm_search.get_thread_profiles()[q].visited_list_ns > 0);
+    CHECK(swarm_search.get_thread_profiles()[q].atomic_ns == 0);
+    CHECK(beam_search.get_query_stats()[q].distance_ns > 0);
+    CHECK(beam_search.get_query_stats()[q].visited_list_ns > 0);
+    CHECK(beam_search.get_query_stats()[q].beam_ns > 0);
+    CHECK(beam_search.get_query_stats()[q].query_ns >=
+          beam_search.get_query_stats()[q].distance_ns +
+              beam_search.get_query_stats()[q].visited_list_ns +
+              beam_search.get_query_stats()[q].beam_ns);
+  }
+}
+
+TEST_CASE("BeamSearch parallel batch matches its sequential results") {
+  SearchFixture fixture;
+  BeamSearch beam_search(&fixture.dataset, &fixture.graph);
+  beam_search.set_params(5, 16, 100, 4, 24);
+
+  std::vector<const data_t*> queries;
+  for (index_t q = 0; q < 31; q++) {
+    queries.push_back(fixture.dataset.get_index_data_ptr(q));
+  }
+  std::vector<std::vector<pair_t>> sequential_results;
+  std::vector<std::vector<pair_t>> parallel_results;
+  std::vector<double> sequential_latencies;
+  std::vector<double> parallel_latencies;
+  beam_search.search_sequential(queries, sequential_results, sequential_latencies);
+
+  CHECK_NOTHROW(beam_search.spawn_threads(4));
+  beam_search.search(queries, parallel_results, parallel_latencies);
+  REQUIRE(beam_search.get_query_stats().size() == queries.size());
+  for (size_t q = 0; q < queries.size(); q++) {
+    check_same_results(sequential_results[q], parallel_results[q]);
+    CHECK(parallel_latencies[q] >= 0.0);
+    CHECK(beam_search.get_query_stats()[q].distance_computations >= 32);
+    CHECK(beam_search.get_query_stats()[q].visited_attempts >=
+          beam_search.get_query_stats()[q].visited_nodes);
+    CHECK(beam_search.get_query_stats()[q].query_ns == 0);
+    CHECK(beam_search.get_query_stats()[q].distance_ns == 0);
+    CHECK(beam_search.get_query_stats()[q].visited_list_ns == 0);
+    CHECK(beam_search.get_query_stats()[q].beam_ns == 0);
+  }
+}
 
 // TEST_CASE("BeamSearch ctor/dtor with minimal dataset and graph") {
 //   // Minimal dataset: 2 points, dim=1, L2 distance
