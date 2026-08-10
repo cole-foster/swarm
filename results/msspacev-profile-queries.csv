@@ -1,1 +1,0 @@
-query_id,team_id,query_latency_ms,max_thread_ms,sum_thread_ms,sum_distance_ms,sum_visited_list_ms,sum_beam_ms,sum_atomic_ms,sum_merge_wait_ms,sum_merge_ms,sum_barrier_ms,sum_other_compute_ms,distance_computations,explored_nodes,visited_nodes,visited_attempts,visited_collisions

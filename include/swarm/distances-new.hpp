@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <string>
 
 #if defined(__AVX512F__)
   #include <immintrin.h>

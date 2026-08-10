@@ -28,7 +28,7 @@ namespace swarm {
     using clock = std::chrono::steady_clock;
     const index_t INVALID_INDEX = std::numeric_limits<index_t>::max();
     const float MAX_FLOAT = std::numeric_limits<float>::max();
-    constexpr const uint NUMA_CORES = 24;
+    constexpr const uint NUMA_CORES = 16;
     constexpr const uint MAX_CORES = 128;
     constexpr size_t DEFAULT_START_NODE_SEED = 3;
 }

@@ -26,9 +26,11 @@ inline uint64_t elapsed_ns(profile_clock_t::time_point begin, profile_clock_t::t
 // MARK: CONSTRUCT
 SwarmSearch::SwarmSearch(const Dataset* dataset, const Graph* graph)
     : dataset_(dataset), dataset_size_(dataset->get_dataset_size()), graph_(graph) {
+  start_nodes_.resize(MAX_CORES);
+  if (!graph_) return;
+
   // set several random start nodes equal to the degree
   start_node_selector_ = new StartNodes(graph_);
-  start_nodes_.resize(MAX_CORES);
   for (size_t c = 0; c < MAX_CORES; c++) {
     start_nodes_[c] = start_node_selector_->select_random(32, c);
   }

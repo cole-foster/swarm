@@ -215,9 +215,12 @@ class SwarmSearch {
     graph_top_ = graph_top; 
   }
 
-  // THREE NEW EXTERNAL FUNCS
+  // external search functions
   void search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
               std::vector<double>& latencies);
+  void search_bruteforce(const std::vector<const data_t*>& queries,
+                         std::vector<std::vector<pair_t>>& results,
+                         std::vector<double>& latencies);
   void search_two_graphs(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                          std::vector<double>& latencies);
   void search_two_stage(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
@@ -246,6 +249,10 @@ class SwarmSearch {
   Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
   Beam swarm_search_explored_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
   Beam swarm_search_independent_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
+
+  /* brute-force search over a contiguous range of the dataset */
+  Beam swarm_search_bruteforce(const data_t* query, size_t start_id, size_t block_size,
+                               ThreadProfile* profile = nullptr) const;
 
   /* swarm search over a sampled version of the graph */
   // Beam swarm_search_top_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list,
@@ -446,6 +453,7 @@ class SwarmSearch {
 
 /* declaring the main thread functions for pthread */
 void* thread_main(void* arg);
+void* thread_main_bruteforce(void* arg);
 void* thread_main_two_stage(void* arg);
 void* thread_main_two_graphs(void* arg);
 // void* thread_main_explored(void* arg);

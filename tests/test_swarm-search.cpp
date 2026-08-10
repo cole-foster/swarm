@@ -91,6 +91,63 @@ TEST_CASE("SwarmSearch detailed profiling records every participating thread") {
   }
 }
 
+TEST_CASE("SwarmSearch brute force scans balanced contiguous blocks") {
+  constexpr size_t dataset_size = 10;
+  constexpr size_t dimension = 1;
+  constexpr size_t num_threads = 3;
+
+  std::vector<data_t> data(dataset_size);
+  for (size_t i = 0; i < dataset_size; i++) {
+    data[i] = static_cast<data_t>(i);
+  }
+
+  Dataset dataset(data.data(), dataset_size, dimension, DistanceType::L2);
+  SwarmSearch searcher(&dataset, nullptr);
+  SwarmSearchParams params;
+  params.k = 3;
+  searcher.set_search_params(params);
+  searcher.spawn_threads(num_threads, 2);
+  searcher.enable_profiling();
+
+  const std::vector<data_t> query_values = {2.2f, 8.9f, -0.2f, 5.5f};
+  std::vector<const data_t*> queries;
+  for (const data_t& query : query_values) queries.push_back(&query);
+
+  std::vector<std::vector<pair_t>> results;
+  std::vector<double> latencies;
+  searcher.search_bruteforce(queries, results, latencies);
+
+  REQUIRE(results.size() == queries.size());
+  REQUIRE(latencies.size() == queries.size());
+  const std::vector<std::vector<index_t>> expected = {
+      {2, 3, 1}, {9, 8, 7}, {0, 1, 2}, {5, 6, 4}};
+  for (size_t q = 0; q < queries.size(); q++) {
+    REQUIRE(results[q].size() == params.k);
+    for (size_t i = 0; i < params.k; i++) {
+      CHECK(results[q][i].second == expected[q][i]);
+    }
+  }
+
+  CHECK(searcher.metrics_distance_computations_.load() ==
+        dataset_size * queries.size());
+  CHECK(searcher.metrics_hops_.load() == 0);
+
+  const auto& profiles = searcher.get_thread_profiles();
+  REQUIRE(profiles.size() == queries.size() * num_threads);
+  for (size_t q = 0; q < queries.size(); q++) {
+    size_t query_distances = 0;
+    for (size_t thread_id = 0; thread_id < num_threads; thread_id++) {
+      const ThreadProfile& profile =
+          profiles[q * num_threads + thread_id];
+      CHECK(profile.valid);
+      CHECK(profile.query_id == q);
+      CHECK(profile.thread_id == thread_id);
+      query_distances += profile.distance_computations;
+    }
+    CHECK(query_distances == dataset_size);
+  }
+}
+
 // TEST_CASE("SwarmSearchContext move semantics and lifetime") {
 //   const size_t N = 8, dim = 2;
 //   std::vector<data_t> data;

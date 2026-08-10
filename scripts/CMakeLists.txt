@@ -5,6 +5,10 @@ add_executable(run_swarm main-run-swarm.cpp helper.hpp)
 target_link_libraries(run_swarm PRIVATE swarm)
 target_compile_options(run_swarm PRIVATE -march=native -O3 -fopenmp)
 
+add_executable(run_bruteforce main-run-bruteforce.cpp helper.hpp)
+target_link_libraries(run_bruteforce PRIVATE swarm)
+target_compile_options(run_bruteforce PRIVATE -march=native -O3 -fopenmp)
+
 add_executable(run_profiling main-profiling.cpp)
 target_link_libraries(run_profiling PRIVATE swarm)
 target_compile_options(run_profiling PRIVATE -march=native -O3 -fopenmp)
