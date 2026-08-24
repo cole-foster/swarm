@@ -48,8 +48,6 @@ struct Engine {
     vec_latencies.clear();
     vec_latencies.resize(num_queries);
     ave_distances = 0;
-    ave_hops = 0;
-    ave_distances_top = 0;
     ave_hops_top = 0;
     ave_latency = 0;
     throughput = 0;
@@ -99,19 +97,11 @@ int main(int argc, char** argv) {
   size_t start_beam_width = 32;
   app.add_option("-b", start_beam_width, "starting beam_width, Use for tuning to target recall");
   std::vector<size_t> vec_beam_width = {};
-  app.add_option("--vec_b", vec_beam_width, "beam width to test, no opt");
+  app.add_option("--vec_b", vec_beam_width, "beam width to test. Non-empty avoids optimization.");
 
-  /* termination options */
+  /* termination options, neglecting two-stage for now */
   std::vector<size_t> vec_max_tally = {0};
   app.add_option("-M", vec_max_tally, "vec_max_tally");
-
-  /* two-stage search */
-  std::vector<size_t> vec_max_neighbors_top = {};
-  app.add_option("--dt", vec_max_neighbors_top, "vec_max_neighbors_top");
-  std::vector<size_t> vec_beam_width_top = {};
-  app.add_option("--bt", vec_beam_width_top, "vec_beam_width_top");
-  std::vector<size_t> vec_max_tally_top = {};
-  app.add_option("--Mt", vec_max_tally_top, "vec_beam_width_top");
   CLI11_PARSE(app, argc, argv);
 
   // MARK: LOAD
@@ -152,7 +142,6 @@ int main(int argc, char** argv) {
   }
   engine.k = k;
   engine.SP->k = k;
-  engine.SP->k_top = k;
   engine.SP->beam_width = start_beam_width;     // init, varied by vec or optimization
 
   // MARK: EVAL
@@ -160,12 +149,13 @@ int main(int argc, char** argv) {
   auto eval_recall = [&engine](size_t beam_width) {
     engine.reset();
     engine.SP->beam_width = beam_width;
+
     if (engine.SP->max_tally == 0) {
       engine.SP->max_beam_width = beam_width;
     } else {
-      engine.SP->max_beam_width = 32;
-      if (engine.SP->beam_width >= 16) {
-        engine.SP->max_beam_width = 2 * beam_width;
+      engine.SP->max_beam_width = 2 * beam_width;
+      if (engine.SP->max_beam_width < engine.k) {
+        engine.SP->max_beam_width = engine.k;
       }
     }
 
@@ -176,12 +166,10 @@ int main(int argc, char** argv) {
     /* prep the stats */
     engine.searcher->metrics_distance_computations_.store(0);
     engine.searcher->metrics_hops_.store(0);
-    engine.searcher->metrics_distance_computations_top_.store(0);
-    engine.searcher->metrics_hops_top_.store(0);
 
     /* perform the search */
     auto tStart = std::chrono::high_resolution_clock::now();
-    engine.searcher->search_two_stage(queries, engine.vec_results, engine.vec_latencies);
+    engine.searcher->search(queries, engine.vec_results, engine.vec_latencies);
     auto tEnd = std::chrono::high_resolution_clock::now();
 
     /* record metrics */
@@ -193,8 +181,6 @@ int main(int argc, char** argv) {
     engine.ave_recall = engine.dataset->compute_recall(engine.vec_results, engine.k);
     engine.ave_hops = double(engine.searcher->metrics_hops_.load()) / double(engine.num_queries);
     engine.ave_distances = double(engine.searcher->metrics_distance_computations_.load()) / double(engine.num_queries);
-    engine.ave_hops_top = double(engine.searcher->metrics_hops_top_.load()) / double(engine.num_queries);
-    engine.ave_distances_top = double(engine.searcher->metrics_distance_computations_top_.load()) / double(engine.num_queries);
     return engine.ave_recall; // returning recall
   };
 
@@ -219,20 +205,10 @@ int main(int argc, char** argv) {
     for (size_t ii = 0; ii < num_iters; ii++) {
       engine.num_threads_per_team = vec_num_threads_per_team[ii];
       engine.num_teams = vec_num_teams[ii];
+      searcher.spawn_threads(engine.num_threads_per_team, engine.num_teams); 
 
       /* set termination condition */
       engine.SP->max_tally = vec_max_tally[ii];
-
-      /* two stage stuff */
-      if (vec_max_neighbors_top.size() == 0) {
-        engine.SP->search_top = false;
-      } else {
-        engine.SP->search_top = true;
-        engine.SP->max_neighbors_top = vec_max_neighbors_top[ii];
-        engine.SP->beam_width_top = vec_beam_width_top[ii];
-        engine.SP->max_tally_top = vec_max_tally_top[ii];
-      }
-      searcher.spawn_threads(engine.num_threads_per_team, engine.num_teams); 
 
       /* optimization process */
       if (vec_beam_width.size() == 0) {
@@ -259,10 +235,7 @@ int main(int argc, char** argv) {
                     + "-t-" + std::to_string(engine.num_teams)
                     + "-b-" + std::to_string(engine.SP->beam_width)
                     + "-B-" + std::to_string(engine.SP->max_beam_width)
-                    + "-M-" + std::to_string(engine.SP->max_tally)
-                    + "-dt-" + std::to_string(engine.SP->max_neighbors_top)
-                    + "-bt-" + std::to_string(engine.SP->beam_width_top)
-                    + "-Mt-" + std::to_string(engine.SP->max_tally_top);
+                    + "-M-" + std::to_string(engine.SP->max_tally);
         auto row_str = results.save_results_row(search_params_id);
         printf("%s\n", row_str.c_str());
         fflush(stdout);
@@ -294,10 +267,7 @@ int main(int argc, char** argv) {
                       + "-t-" + std::to_string(engine.num_teams)
                       + "-b-" + std::to_string(engine.SP->beam_width)
                       + "-B-" + std::to_string(engine.SP->max_beam_width)
-                      + "-M-" + std::to_string(engine.SP->max_tally)
-                      + "-dt-" + std::to_string(engine.SP->max_neighbors_top)
-                      + "-bt-" + std::to_string(engine.SP->beam_width_top)
-                      + "-Mt-" + std::to_string(engine.SP->max_tally_top);
+                      + "-M-" + std::to_string(engine.SP->max_tally);
           auto row_str = results.save_results_row(search_params_id);
           printf("%s\n", row_str.c_str());
           fflush(stdout);
