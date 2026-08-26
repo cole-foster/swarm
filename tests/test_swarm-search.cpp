@@ -61,6 +61,73 @@ static void make_tiny_data(size_t N, size_t dim, std::vector<data_t>& data, std:
 //   pthread_mutex_destroy(&mtx);
 // }
 
+TEST_CASE("OpenMP beam search reuses one visited list per configured team") {
+  constexpr size_t n = 40;
+  constexpr size_t dimension = 1;
+  constexpr size_t degree = n - 1;
+  constexpr size_t stride = degree + 1;
+
+  std::vector<data_t> data(n);
+  std::vector<index_t> graph_data(n * stride);
+  for (index_t i = 0; i < n; i++) {
+    data[i] = static_cast<data_t>(i);
+    graph_data[i * stride] = degree;
+    size_t position = i * stride + 1;
+    for (index_t neighbor = 0; neighbor < n; neighbor++) {
+      if (neighbor != i) graph_data[position++] = neighbor;
+    }
+  }
+
+  Dataset dataset(data.data(), n, dimension, DistanceType::L2);
+  Graph graph(graph_data.data(), n, degree);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.set_start_nodes(0, {0});
+  searcher.SP_.k = 3;
+  searcher.SP_.beam_width = 8;
+
+  const std::vector<index_t> query_ids = {3, 7, 11, 19, 23, 31, 39};
+  std::vector<const data_t*> queries;
+  for (const index_t query_id : query_ids) {
+    queries.push_back(dataset.get_index_data_ptr(query_id));
+  }
+
+  std::vector<std::vector<pair_t>> sequential_results;
+  std::vector<std::vector<pair_t>> parallel_results;
+  std::vector<double> latencies;
+
+  CHECK_THROWS_AS(searcher.spawn_beam_threads(0), std::invalid_argument);
+
+  searcher.spawn_beam_threads(1);
+  searcher.metrics_hops_.store(0);
+  searcher.metrics_distance_computations_.store(0);
+  searcher.search_beam(queries, sequential_results, latencies);
+  const size_t sequential_hops = searcher.metrics_hops_.load();
+  const size_t sequential_distances = searcher.metrics_distance_computations_.load();
+
+  // Reinitializing with three teams must prepare exactly three independent
+  // visited lists. Seven queries also exercises uneven static scheduling.
+  searcher.spawn_beam_threads(3);
+  searcher.metrics_hops_.store(0);
+  searcher.metrics_distance_computations_.store(0);
+  searcher.search_beam(queries, parallel_results, latencies);
+  CHECK(parallel_results == sequential_results);
+  CHECK(searcher.metrics_hops_.load() == sequential_hops);
+  CHECK(searcher.metrics_distance_computations_.load() == sequential_distances);
+  CHECK(latencies.size() == queries.size());
+  for (size_t q = 0; q < query_ids.size(); q++) {
+    REQUIRE(parallel_results[q].size() == searcher.SP_.k);
+    CHECK(parallel_results[q][0].second == query_ids[q]);
+  }
+
+  // A second batch exercises TagArray reuse rather than allocation in search.
+  std::vector<std::vector<pair_t>> repeated_results;
+  searcher.search_beam(queries, repeated_results, latencies);
+  CHECK(repeated_results == parallel_results);
+
+  searcher.kill_beam_threads();
+  CHECK_THROWS_AS(searcher.search_beam(queries, repeated_results, latencies), std::runtime_error);
+}
+
 // TEST_CASE("SwarmSearchThreadPool construct/renew/destroy") {
 //   const size_t N = 8, dim = 2;
 //   std::vector<data_t> data;

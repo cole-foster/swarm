@@ -11,6 +11,7 @@
 #include <pthread.h>
 
 #include <atomic>
+#include <memory>
 #include <queue>
 #include <swarm/common.hpp>
 #include <swarm/dataset.hpp>
@@ -178,12 +179,16 @@ class SwarmSearch {
   void spawn_threads();
   void spawn_threads(size_t num_workers_per_team, size_t num_teams);
   void kill_threads();
+  void spawn_beam_threads(size_t num_teams);
+  void kill_beam_threads();
 
   inline void set_top_layer_graph(const Graph* graph_top) { 
     graph_top_ = graph_top; 
   }
 
   // THREE NEW EXTERNAL FUNCS
+  void search_beam(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
+              std::vector<double>& latencies);
   void search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
               std::vector<double>& latencies);
   void search_two_graphs(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
@@ -194,6 +199,8 @@ class SwarmSearch {
   // PRIVATE --> INTERNAL SEARCH FUNCS
 
   /* init the beam with the given start nodes */
+  Beam beam_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
+                       TagArray& visited_list, size_t& local_distances, size_t& local_hops) const;
   Beam swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes) const;
   bool check_termination_(size_t beam_position) const;
   bool check_termination_(size_t beam_position, std::atomic<int>& tally, bool& flag_tallied) const;
@@ -202,6 +209,8 @@ class SwarmSearch {
   bool check_termination_top_(size_t beam_position) const;
 
   /* bottom layer search functions, 0: visited, 1: beam, 2: explored, 3: independent */
+  Beam internal_beam_search(const data_t* query, Beam& beam, TagArray& visited_list,
+                            size_t& local_distances, size_t& local_hops) const;
   Beam swarm_search_visited_(const data_t* query, Beam& beam, ThreadContext& ctx) const;
   // Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list, std::atomic<int>& tally) const;
   Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
@@ -224,90 +233,6 @@ class SwarmSearch {
     return SP_;
   }
 
-
-  // CHANGE TO AN OBJECT THAT YOU FILL OUT ALL THE PARAMS OF. LIKE CAGRA
-  // void set_params(size_t k, size_t beam_width, size_t max_steps = 10000, size_t max_tally = 0);
-  // void set_params_top(size_t k, size_t beam_width, size_t max_neighbors = 0, size_t max_steps = 10000);
-
-  // search functions
-  // void search_independent(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-  //                         std::vector<double>& latencies);
-  // void search_explored(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-  //                      std::vector<double>& latencies);
-  // void search_beam(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-  //                  std::vector<double>& latencies);
-  // void search_visited(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-  //                     std::vector<double>& latencies);
-  // void search_swarm(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-  //                   std::vector<double>& latencies);
-
-  // hierarchical search
-  // void search_oracle(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-  //                    std::vector<double>& latencies);
-  // void search_hierarchy(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-  //                       std::vector<double>& latencies);
-  // void search_hierarchy_multi(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-  //                             std::vector<double>& latencies);
-
-  // beam search function (done per worker)
-  // Beam beam_search_independent_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
-  //                               std::atomic<uint>& tally) const;
-  // Beam beam_search_explored_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
-  //                            TagArrayShared& shared_list, std::atomic<uint>& tally) const;
-  // Beam beam_search_beam_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
-  //                        TagArrayShared& shared_list, std::atomic<uint>& tally) const;
-  // Beam beam_search_visited_(const data_t* query, const std::vector<index_t>& start_nodes, TagArray& visited_list,
-  //                           TagArrayShared& shared_list, std::atomic<uint>& tally, size_t query_id,
-  //                           size_t worker_id) const;
-
-  // Beam swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
-  //                       TagArrayShared& shared_list) const;
-  // Beam swarm_search_starts_(const data_t* query, const std::vector<index_t>& start_nodes,
-  //                           TagArrayShared& shared_list) const;
-  // Beam swarm_search_(const data_t* query, Beam& beam, TagArrayShared& shared_list, std::atomic<uint>& tally) const;
-
-  /* oracle starts: given closest start node within a subset of the dataset */
-  // Beam swarm_search_starts_exhaustive_(const data_t* query, const std::vector<index_t>& start_nodes) const;
-  // Beam swarm_search_oracle_(const data_t* query, Beam& beam, TagArrayShared& shared_list,
-  //                           std::atomic<uint>& tally) const;
-
-  /* graph subset search: start nodes by searching over an initial graph over the dataset */
-  // Beam beam_search_hierarchy_(const data_t* query, Beam& beam, TagArrayShared& shared_list,
-  //                             std::atomic<uint>& tally) const;
-  // Beam beam_search_hierarchy_top_(const data_t* query, const std::vector<index_t>& start_nodes,
-  //                                 TagArrayShared& shared_list) const;
-
-  // Beam beam_search_hierarchy_multi_(const data_t* query, Beam& start_beam, TagArrayShared& shared_list,
-  //                                   std::atomic<uint>& tally) const;
-  // Beam beam_search_hierarchy_multi_top_(const data_t* query, const std::vector<index_t>& start_nodes,
-  //                                       TagArray& visited_list) const;
-
-  // bool search_bottom_ = true;
-  // bool search_top_ = true;
-  // bool search_top_join_ = true;
-  // int search_top_type = 0;  // 0: closest, 1: furthest, 2: random
-
-  // size_t beam_width_top_{1};
-  // size_t k_top_{1};
-  // size_t max_steps_top_{1000};
-  // size_t max_neighbors_top_{32};
-
-  // search time params
-  // size_t k_{1};
-  // size_t beam_width_{1};
-  // size_t max_beam_width_{100};
-  // size_t max_steps_{1000};
-  // size_t max_tally_{1};  // tied to the number of threads
-  // size_t max_neighbors_{0};
-  // inline size_t get_k() const { return k_; }
-  // inline size_t get_k_top() const { return k_top_; }
-  // inline bool has_top_layer_graph() const {
-  //   if (graph_top_)
-  //     return true;
-  //   else
-  //     return false;
-  // }
-
   // getters
   inline size_t get_dataset_size() const { return dataset_size_; }
   inline void set_start_nodes(size_t id, const std::vector<index_t>& nodes) {
@@ -315,15 +240,8 @@ class SwarmSearch {
     start_nodes_[id] = nodes;
     return;
   }
-  // inline void set_start_nodes_top(size_t id, const std::vector<index_t>& nodes) {
-  //   if (id >= MAX_CORES) throw std::runtime_error("invalid id for setting start nodes");
-  //   start_nodes_top_[id] = nodes;
-  //   return;
-  // }
   inline std::vector<std::vector<index_t>> get_start_nodes() const { return start_nodes_; }
   inline const std::vector<index_t>* get_start_nodes(size_t id) const { return &start_nodes_[id]; }
-  // inline std::vector<std::vector<index_t>> get_start_nodes_top() const { return start_nodes_top_; }
-  // inline const std::vector<index_t>* get_start_nodes_top(size_t id) const { return &start_nodes_top_[id]; }
 
   // metrics
   mutable std::atomic<size_t> metrics_hops_{0};
@@ -401,6 +319,10 @@ class SwarmSearch {
   size_t num_threads_ = 1;
   ThreadPool* thread_pool_{nullptr};
 
+  // OpenMP beam search state, independent of the swarm pthread pool.
+  size_t num_beam_teams_{0};
+  std::vector<std::unique_ptr<TagArray>> beam_visited_lists_{};
+
 };  // class SwarmSearch
 
 
@@ -408,16 +330,5 @@ class SwarmSearch {
 void* thread_main(void* arg);
 void* thread_main_two_stage(void* arg);
 void* thread_main_two_graphs(void* arg);
-// void* thread_main_explored(void* arg);
-// void* thread_main_beam(void* arg);
-
-// void* thread_main_independent(void* arg);
-// void* thread_main_explored(void* arg);
-// void* thread_main_beam(void* arg);
-// void* thread_main_visited(void* arg);
-// void* thread_main_oracle(void* arg);
-// void* thread_main_hierarchy(void* arg);
-// void* thread_main_hierarchy_multi(void* arg);
-// void* thread_main_swarm(void* arg);
 
 };  // namespace swarm

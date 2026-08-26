@@ -27,6 +27,7 @@ SwarmSearch::SwarmSearch(const Dataset* dataset, const Graph* graph)
 
 SwarmSearch::~SwarmSearch() {
   if (start_node_selector_) delete start_node_selector_;
+  kill_beam_threads();
   kill_threads();
 }
 
