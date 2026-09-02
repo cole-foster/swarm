@@ -8,7 +8,7 @@ trap 'status=$?; printf "run-parlay.sh failed at line %s (exit status %s)\n" "$L
 # paths
 DATA_DIR="/users/cfoste18/data/cfoste18/datasets/"
 GRAPH_DIR="/users/cfoste18/data/cfoste18/swarm/graphs/"
-RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/8-29/"
+RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/visited-list/v3/"
 LOG_DIR="/users/cfoste18/data/cfoste18/swarm/logs/"
 
 SCRIPT_DIR="/users/cfoste18/data/cfoste18/swarm/swarm/build/scripts"
@@ -32,7 +32,7 @@ NUM_QUERIES=10000
 K=10
 GRAPH_NAME="VAMANA"
 
-RECALL_VEC=(0.5 0.6 0.7 0.8 0.85 0.90 0.925 0.95 0.96 0.97 0.98 0.99 0.9925 0.995)
+RECALL_VEC=(0.99) #0.5 0.6 0.7 0.8 0.85 0.90 0.925 0.95 0.96 0.97 0.98 0.99 0.9925 0.995)
 WORKERS_VEC=(1 2 3 4 6 8 12 16 24 48)
 TEAM_VEC=(48 24 16 12 8 6 4 3 2 1)
 # TALLY_VEC=(0 0 0 0 0 0 0 0 0 0)
@@ -44,6 +44,10 @@ NUM_THREADS=48
 # to evaluate those beam widths instead, e.g. (16 32 64 128). Use a single
 # RECALL_VEC value for an explicit sweep to avoid repeating it per target.
 BEAM_VEC=()
+
+# Shared visited-list implementations to compare. Override from the environment,
+# for example: VISITED_LISTS="tag16 tag8" ./run-swarm.sh MSSPACEV10M
+read -r -a VISITED_LIST_VEC <<< "${VISITED_LISTS:-tag16 tag8 bitset-fetch-or bitset-cas bitset-fetch-or-seq-cst}"
 
 # MARK: DATASET
 case "$DATASET_NAME" in
@@ -122,4 +126,7 @@ printf '__________ RUNNING SWARM SEARCH FOR %s __________\n' "$DATASET_NAME"
 printf '=========================================================\n'
 cd "$SCRIPT_DIR"
 
-"$EXECUTABLE" "${SEARCH_ARGS[@]}" 2>&1 | tee -a "$OUT"
+for VISITED_LIST in "${VISITED_LIST_VEC[@]}"; do
+  printf '__________ VISITED LIST: %s __________\n' "$VISITED_LIST"
+  "$EXECUTABLE" "${SEARCH_ARGS[@]}" --visited-list "$VISITED_LIST" 2>&1 | tee -a "$OUT"
+done

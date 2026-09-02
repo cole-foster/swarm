@@ -114,7 +114,7 @@ struct ThreadPool {
   // the team variables
   std::vector<pthread_mutex_t> team_mutex_{};
   std::vector<pthread_barrier_t> team_barrier_{};
-  std::vector<TagArrayShared*> team_list_{};
+  std::vector<SharedVisitedList*> team_list_{};
   std::atomic<uint> team_query_id_[MAX_CORES];
   std::vector<Beam> team_beam_{};
   std::atomic<int> team_tally_[MAX_CORES];
@@ -157,6 +157,7 @@ struct SwarmSearchParams {
   int type_starts {1};    // 0: no redistribution, 1: redistribute all nodes evenly, 2: dynamic redistribution
   int type_list {0};    // 0: visited list, 1: explored list, 2: independent
   int type_edges {0};     // 0: closest, 1: furthest, 2: random
+  VisitedListType visited_list_type {VisitedListType::Tag16};
 
   /* testing */
   bool search_bottom = true;     // if false, skip the search over graph (to test quality of start nodes )
@@ -212,6 +213,9 @@ class SwarmSearch {
   Beam internal_beam_search(const data_t* query, Beam& beam, TagArray& visited_list,
                             size_t& local_distances, size_t& local_hops) const;
   Beam swarm_search_visited_(const data_t* query, Beam& beam, ThreadContext& ctx) const;
+  template <typename VisitedList>
+  Beam swarm_search_visited_impl_(const data_t* query, Beam& beam, VisitedList& team_list,
+                                  std::atomic<int>& team_tally) const;
   // Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list, std::atomic<int>& tally) const;
   Beam swarm_search_visited_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
   Beam swarm_search_explored_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
@@ -221,8 +225,13 @@ class SwarmSearch {
   // Beam swarm_search_top_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list,
   //                        std::atomic<int>& tally) const;
   Beam swarm_search_sparse_(const data_t* query, Beam& beam, ThreadContext& ctx) const;
+  template <typename VisitedList>
+  Beam swarm_search_sparse_impl_(const data_t* query, Beam& beam, VisitedList& team_list,
+                                 std::atomic<int>& team_tally) const;
   Beam swarm_search_sparse_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
-  Beam swarm_search_top_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const;
+  Beam swarm_search_top_(const data_t* query, Beam& beam, SharedVisitedList& shared_list) const;
+  template <typename VisitedList>
+  Beam swarm_search_top_impl_(const data_t* query, Beam& beam, VisitedList& shared_list) const;
 
 
   SwarmSearchParams SP_;

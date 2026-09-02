@@ -128,6 +128,64 @@ TEST_CASE("OpenMP beam search reuses one visited list per configured team") {
   CHECK_THROWS_AS(searcher.search_beam(queries, repeated_results, latencies), std::runtime_error);
 }
 
+TEST_CASE("SwarmSearch supports every shared visited-list implementation") {
+  constexpr size_t n = 24;
+  constexpr size_t dimension = 1;
+  constexpr size_t degree = n - 1;
+  constexpr size_t stride = degree + 1;
+
+  std::vector<data_t> data(n);
+  std::vector<index_t> graph_data(n * stride);
+  for (index_t i = 0; i < n; ++i) {
+    data[i] = static_cast<data_t>(i);
+    graph_data[i * stride] = degree;
+    size_t position = i * stride + 1;
+    for (index_t neighbor = 0; neighbor < n; ++neighbor) {
+      if (neighbor != i) graph_data[position++] = neighbor;
+    }
+  }
+
+  Dataset dataset(data.data(), n, dimension, DistanceType::L2);
+  Graph graph(graph_data.data(), n, degree);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.set_start_nodes(0, {0});
+  searcher.SP_.k = 3;
+  searcher.SP_.k_top = 3;
+  searcher.SP_.beam_width = 8;
+  searcher.SP_.max_beam_width = 8;
+
+  const std::vector<index_t> query_ids = {3, 11, 20};
+  std::vector<const data_t*> queries;
+  for (index_t query_id : query_ids) queries.push_back(dataset.get_index_data_ptr(query_id));
+
+  std::vector<std::vector<pair_t>> expected;
+  for (VisitedListType type : {VisitedListType::Tag16, VisitedListType::Tag8,
+                               VisitedListType::AtomicBitsetFetchOr,
+                               VisitedListType::AtomicBitsetCompareExchange,
+                               VisitedListType::AtomicBitsetFetchOrSeqCst}) {
+    searcher.SP_.visited_list_type = type;
+    searcher.spawn_threads(1, 1);
+
+    std::vector<std::vector<pair_t>> results;
+    std::vector<double> latencies;
+    searcher.search(queries, results, latencies);
+    searcher.kill_threads();
+
+    REQUIRE(results.size() == query_ids.size());
+    CHECK(latencies.size() == query_ids.size());
+    for (size_t query = 0; query < query_ids.size(); ++query) {
+      REQUIRE(results[query].size() == searcher.SP_.k);
+      CHECK(results[query][0].second == query_ids[query]);
+    }
+
+    if (expected.empty()) {
+      expected = results;
+    } else {
+      CHECK(results == expected);
+    }
+  }
+}
+
 // TEST_CASE("SwarmSearchThreadPool construct/renew/destroy") {
 //   const size_t N = 8, dim = 2;
 //   std::vector<data_t> data;

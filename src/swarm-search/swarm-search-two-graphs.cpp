@@ -42,7 +42,6 @@ void* thread_main_two_graphs(void* arg) {
   const size_t team_id = ctx.team_id_;
   const size_t num_threads = ctx.num_threads_per_team_;
   const std::vector<index_t>& start_nodes = *searcher.get_start_nodes(thread_id);
-  TagArray& visited_list = *ctx.visited_list_;
   std::chrono::time_point<std::chrono::high_resolution_clock> tStart, tEnd;
 
   /* init pool context */
@@ -50,7 +49,7 @@ void* thread_main_two_graphs(void* arg) {
   std::atomic<uint>& query_id = pool.team_query_id_[team_id];
   pthread_mutex_t* mutex = &pool.team_mutex_[team_id];
   pthread_barrier_t* barrier = &pool.team_barrier_[team_id];
-  TagArrayShared& team_list = *pool.team_list_[team_id];
+  SharedVisitedList& team_list = *pool.team_list_[team_id];
   Beam& team_beam = pool.team_beam_[team_id];
 
   /* initialize the search */
@@ -76,7 +75,7 @@ void* thread_main_two_graphs(void* arg) {
     /* OPTION: do I redistribute start nodes here? */
 
     /* perform the first-stage search (on the sparse graph) */
-    candidates = searcher.swarm_search_sparse_((*pool.queries_)[q], candidates, visited_list, team_list);
+    candidates = searcher.swarm_search_top_((*pool.queries_)[q], candidates, team_list);
 
     /* add option for redistribution */
     // 0: no redistribution, 1: redistribute all nodes evenly, 2: redistribute closest nodes
@@ -123,13 +122,9 @@ void* thread_main_two_graphs(void* arg) {
     /* perform the search over the full graph */
     // 0: visited list, 1: beam list, 2: explored list, 3: independent
     if (SP.type_list == 0) {
-      candidates = searcher.swarm_search_visited_((*pool.queries_)[q], candidates, visited_list, team_list);
-    } else if (SP.type_list == 1) {
-      candidates = searcher.swarm_search_explored_((*pool.queries_)[q], candidates, visited_list, team_list);
-    } else if (SP.type_list == 2) {
-      candidates = searcher.swarm_search_independent_((*pool.queries_)[q], candidates, visited_list, team_list);
+      candidates = searcher.swarm_search_visited_((*pool.queries_)[q], candidates, ctx);
     } else {
-      throw std::runtime_error("Error: bad option for type_list given (0-2 only)\n");
+      throw std::runtime_error("Error: two-graph search currently supports type_list=0 only\n");
     }
 
     // merge the queues
@@ -184,7 +179,16 @@ bool SwarmSearch::check_termination_top_(size_t beam_position) const {
  * @param shared_list 
  * @return Beam 
 */
-Beam SwarmSearch::swarm_search_top_(const data_t* query, Beam& beam, TagArray& visited_list, TagArrayShared& shared_list) const {
+Beam SwarmSearch::swarm_search_top_(const data_t* query, Beam& beam,
+                                    SharedVisitedList& shared_list) const {
+  // Dispatch once per search; insert() remains a direct, inlineable call in the hot loop.
+  return shared_list.visit(
+      [&](auto& concrete_list) { return swarm_search_top_impl_(query, beam, concrete_list); });
+}
+
+template <typename VisitedList>
+Beam SwarmSearch::swarm_search_top_impl_(const data_t* query, Beam& beam,
+                                         VisitedList& shared_list) const {
 
 #ifdef _RECORD_METRICS
   size_t local_distances = 0;

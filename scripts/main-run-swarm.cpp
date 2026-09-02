@@ -102,7 +102,19 @@ int main(int argc, char** argv) {
   /* termination options, neglecting two-stage for now */
   std::vector<size_t> vec_max_tally = {0};
   app.add_option("-M", vec_max_tally, "vec_max_tally");
+  std::string visited_list_name = "tag16";
+  app.add_option("--visited-list", visited_list_name,
+                 "shared visited list: tag16, tag8, bitset-fetch-or, bitset-cas, or "
+                 "bitset-fetch-or-seq-cst");
   CLI11_PARSE(app, argc, argv);
+
+  VisitedListType visited_list_type;
+  try {
+    visited_list_type = visited_list_type_from_string(visited_list_name);
+  } catch (const std::invalid_argument& error) {
+    fprintf(stderr, "%s\n", error.what());
+    return 2;
+  }
 
   // MARK: LOAD
   printf("Loading dataset...\n");
@@ -142,6 +154,7 @@ int main(int argc, char** argv) {
   }
   engine.k = k;
   engine.SP->k = k;
+  engine.SP->visited_list_type = visited_list_type;
   engine.SP->beam_width = start_beam_width;     // init, varied by vec or optimization
 
   // MARK: EVAL
@@ -188,11 +201,14 @@ int main(int argc, char** argv) {
   printf("Graph: %s\n", graph_path.c_str());
   printf("Type Starts: %d\n", engine.SP->type_starts);
   printf("Type List: %d\n", engine.SP->type_list);
+  printf("Visited List: %s (%zu bytes per team)\n", to_string(visited_list_type),
+         visited_list_memory_bytes(dataset.get_dataset_size(), visited_list_type));
   fflush(stdout);
 
   /* Prepare one results file for all target recall values. */
   std::string graph_path_name = helper::filename_stem(graph_path);
-  helper::Results results(dataset_name, k, 0.0, graph_path_name, method_name,
+  const std::string method_with_list = method_name + "-" + to_string(visited_list_type);
+  helper::Results results(dataset_name, k, 0.0, graph_path_name, method_with_list,
                           "", true);
   auto header_str = results.init_results_file(out_directory);
   printf("%s\n", header_str.c_str());
@@ -232,7 +248,7 @@ int main(int argc, char** argv) {
         results.ave_hops = engine.ave_hops;
 
         // making unique search identifier
-        std::string search_params_id = std::string(method_name)
+        std::string search_params_id = method_with_list
                     + "-w-" + std::to_string(engine.num_threads_per_team) 
                     + "-t-" + std::to_string(engine.num_teams)
                     + "-b-" + std::to_string(engine.SP->beam_width)
@@ -264,7 +280,7 @@ int main(int argc, char** argv) {
           results.ave_hops = engine.ave_hops;
 
           // making unique search identifier
-          std::string search_params_id = std::string(method_name)
+          std::string search_params_id = method_with_list
                       + "-w-" + std::to_string(engine.num_threads_per_team) 
                       + "-t-" + std::to_string(engine.num_teams)
                       + "-b-" + std::to_string(engine.SP->beam_width)

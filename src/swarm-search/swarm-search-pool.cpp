@@ -44,7 +44,7 @@ ThreadPool::ThreadPool(const SwarmSearch* searcher, size_t num_threads_per_team,
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
     pthread_mutex_init(&team_mutex_[team_id], NULL);
     pthread_barrier_init(&team_barrier_[team_id], NULL, num_threads_per_team);
-    team_list_[team_id] = new TagArrayShared(dataset_size);
+    team_list_[team_id] = new SharedVisitedList(dataset_size, searcher_->get_search_params().visited_list_type);
     team_query_id_[team_id].store(team_id);  // INITIALIZE QUERY ID BY TEAM ID
     team_beam_[team_id].clear();
     team_tally_[team_id].store(0);

@@ -47,7 +47,7 @@ void* thread_main_two_stage(void* arg) {
   std::atomic<uint>& query_id = pool.team_query_id_[team_id];
   pthread_mutex_t* mutex = &pool.team_mutex_[team_id];
   pthread_barrier_t* barrier = &pool.team_barrier_[team_id];
-  TagArrayShared& team_list = *pool.team_list_[team_id];
+  SharedVisitedList& team_list = *pool.team_list_[team_id];
   Beam& team_beam = pool.team_beam_[team_id];
   std::atomic<int>& team_tally = pool.team_tally_[team_id];
   std::atomic<int>& team_tally_top = pool.team_tally_top_[team_id];
@@ -205,10 +205,20 @@ bool SwarmSearch::check_termination_sparse_(size_t beam_position, std::atomic<in
  * @return Beam
  */
 Beam SwarmSearch::swarm_search_sparse_(const data_t* query, Beam& beam, ThreadContext& ctx) const {
-  const size_t thread_id = ctx.thread_id_;
   const size_t team_id = ctx.team_id_;
-  TagArrayShared& team_list = *(*ctx.thread_pool_).team_list_[team_id];
+  SharedVisitedList& team_list = *(*ctx.thread_pool_).team_list_[team_id];
   std::atomic<int>& team_tally = (*ctx.thread_pool_).team_tally_top_[team_id];
+
+  // Dispatch once per search; insert() remains a direct, inlineable call in the hot loop.
+  return team_list.visit([&](auto& concrete_list) {
+    return swarm_search_sparse_impl_(query, beam, concrete_list, team_tally);
+  });
+}
+
+template <typename VisitedList>
+Beam SwarmSearch::swarm_search_sparse_impl_(const data_t* query, Beam& beam,
+                                            VisitedList& team_list,
+                                            std::atomic<int>& team_tally) const {
 
 #ifdef _RECORD_METRICS
   size_t local_distances = 0;
