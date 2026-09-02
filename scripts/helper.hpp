@@ -6,11 +6,10 @@
 #include <iomanip>
 #include <sstream>
 #include <filesystem>
+#include <stdexcept>
 #include <string>
 #include <vector>
 #include <chrono>
-#include <iomanip>
-#include <sstream>
 
 namespace helper {
 
@@ -29,18 +28,23 @@ struct Results {
   std::string index_name = "";
   std::string search_name = "";
   std::string file_path = "";
+  size_t threads_per_query = 1;
 
   Results() {};
   Results(const std::string& dataset_name1, size_t k1, double target_recall1, const std::string& index_name1, 
-        const std::string& search_name1, const std::string& extra1="") {
+        const std::string& search_name1, const std::string& extra1="",
+        bool combine_target_recalls=false) {
 
     dataset_name = dataset_name1;
     k = k1;
     target_recall = target_recall1;
     index_name = index_name1;
     search_name = search_name1;
-    file_path = dataset_name + "-k-" + std::to_string(k) + "-r-" + std::to_string(target_recall) 
-        + "_" + index_name + "_" + search_name;
+    file_path = dataset_name + "-k-" + std::to_string(k);
+    if (!combine_target_recalls) {
+      file_path += "-r-" + std::to_string(target_recall);
+    }
+    file_path += "_" + index_name + "_" + search_name;
     if (extra1 != "") {
       file_path = file_path + "_" + extra1; 
     }
@@ -109,7 +113,7 @@ struct Results {
     // init and write header
     std::ofstream out(file_path, std::ios::out);
     if (!out.is_open()) throw std::runtime_error("results init path not working");
-    std::string header = std::string("Dataset, T, k, target_recall, index, search, search_params_id,")
+    std::string header = std::string("Dataset, T, k, target_recall, index, search, search_params_id,threads_per_query,")
                 + std::string("recall, throughput, distances, hops, latency, ")
                 + std::string("latency_1; latency_5; latency_10; latency_25; latency_50; latency_75; latency_90; latency_95; latency_99");
     out << header << "\n";
@@ -124,7 +128,8 @@ struct Results {
     oss << dataset_name << "," << latencies.size() << "," << k << ","
         << std::fixed << std::setprecision(6) << target_recall << "," 
         << index_name << "," << search_name << "," << search_params_id << ","
-        << ave_recall << "," << throughput << "," << ave_distances << "," << ave_hops << "," 
+        << threads_per_query << "," << ave_recall << "," << throughput << ","
+        << ave_distances << "," << ave_hops << ","
         << latency_50 << "," 
         << latency_1 << ";" << latency_5 << ";" << latency_10 << ";" 
         << latency_25 << ";" << latency_50 << ";" << latency_75 << ";" 
@@ -145,7 +150,8 @@ struct Results {
     oss << dataset_name << "," << latencies.size() << "," << k << ","
         << std::fixed << std::setprecision(6) << target_recall << "," 
         << index_name << "," << search_name << "," << search_params_id << ","
-        << ave_recall << "," << throughput << "," << ave_distances << "," << ave_hops << "," 
+        << threads_per_query << "," << ave_recall << "," << throughput << ","
+        << ave_distances << "," << ave_hops << ","
         << latency_50 << "," 
         << latency_1 << ";" << latency_5 << ";" << latency_10 << ";" 
         << latency_25 << ";" << latency_50 << ";" << latency_75 << ";" 

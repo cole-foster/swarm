@@ -181,17 +181,17 @@ int main(int argc, char** argv) {
   printf("Type List: %d\n", engine.SP->type_list);
   fflush(stdout);
 
+  /* Prepare one results file for all target recall values. */
+  std::string graph_path_name = helper::filename_stem(graph_path);
+  helper::Results results(dataset_name, k, 0.0, graph_path_name, method_name, "", true);
+  auto header_str = results.init_results_file(out_directory);
+  printf("%s\n", header_str.c_str());
+  fflush(stdout);
+
   /* prep the results saver */
+  size_t beam_width = start_beam_width;
   for (auto target_recall : vec_target_recall) {
     printf("Target Recall: %.4f\n", target_recall);
-
-    /* prepare results saver */
-    std::string graph_path_name = helper::filename_stem(graph_path);
-    helper::Results results(dataset_name, k, target_recall, graph_path_name, method_name); 
-    auto header_str = results.init_results_file(out_directory);
-    printf("%s\n", header_str.c_str());
-    fflush(stdout);
-    size_t beam_width = start_beam_width;
 
     /* optimization process */
     if (vec_beam_width.size() == 0) {

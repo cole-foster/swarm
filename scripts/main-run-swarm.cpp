@@ -190,21 +190,23 @@ int main(int argc, char** argv) {
   printf("Type List: %d\n", engine.SP->type_list);
   fflush(stdout);
 
-  /* prep the results saver */
+  /* Prepare one results file for all target recall values. */
+  std::string graph_path_name = helper::filename_stem(graph_path);
+  helper::Results results(dataset_name, k, 0.0, graph_path_name, method_name,
+                          "", true);
+  auto header_str = results.init_results_file(out_directory);
+  printf("%s\n", header_str.c_str());
+  fflush(stdout);
+
   for (auto target_recall : vec_target_recall) {
     printf("Target Recall: %.4f\n", target_recall);
-
-    /* prepare results saver */
-    std::string graph_path_name = helper::filename_stem(graph_path);
-    helper::Results results(dataset_name, k, target_recall, graph_path_name, method_name); 
-    auto header_str = results.init_results_file(out_directory);
-    printf("%s\n", header_str.c_str());
-    fflush(stdout);
+    results.target_recall = target_recall;
     size_t beam_width = start_beam_width;
     size_t num_iters = std::min(vec_max_tally.size(), std::min(vec_num_threads_per_team.size(), vec_num_teams.size()));
     for (size_t ii = 0; ii < num_iters; ii++) {
       engine.num_threads_per_team = vec_num_threads_per_team[ii];
       engine.num_teams = vec_num_teams[ii];
+      results.threads_per_query = engine.num_threads_per_team;
       searcher.spawn_threads(engine.num_threads_per_team, engine.num_teams); 
 
       /* set termination condition */
@@ -283,4 +285,3 @@ int main(int argc, char** argv) {
 
   return 0;
 }
-
