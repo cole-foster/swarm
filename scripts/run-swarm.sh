@@ -45,10 +45,6 @@ NUM_THREADS=48
 # RECALL_VEC value for an explicit sweep to avoid repeating it per target.
 BEAM_VEC=()
 
-# Shared visited-list implementations to compare. Override from the environment,
-# for example: VISITED_LISTS="tag16 tag8" ./run-swarm.sh MSSPACEV10M
-read -r -a VISITED_LIST_VEC <<< "${VISITED_LISTS:-tag16 tag8 bitset-fetch-or bitset-cas bitset-fetch-or-seq-cst}"
-
 # MARK: DATASET
 case "$DATASET_NAME" in
   DEEP10M)
@@ -126,7 +122,4 @@ printf '__________ RUNNING SWARM SEARCH FOR %s __________\n' "$DATASET_NAME"
 printf '=========================================================\n'
 cd "$SCRIPT_DIR"
 
-for VISITED_LIST in "${VISITED_LIST_VEC[@]}"; do
-  printf '__________ VISITED LIST: %s __________\n' "$VISITED_LIST"
-  "$EXECUTABLE" "${SEARCH_ARGS[@]}" --visited-list "$VISITED_LIST" 2>&1 | tee -a "$OUT"
-done
+"$EXECUTABLE" "${SEARCH_ARGS[@]}" 2>&1 | tee -a "$OUT"

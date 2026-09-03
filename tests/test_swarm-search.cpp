@@ -40,7 +40,7 @@ static void make_tiny_data(size_t N, size_t dim, std::vector<data_t>& data, std:
 //   }
 
 //   // Fake team-shared objects
-//   TagArrayShared shared(N);
+//   AtomicVisitedBitset shared(N);
 //   pthread_mutex_t mtx;
 //   pthread_mutex_init(&mtx, nullptr);
 //   pthread_barrier_t bar;
@@ -128,7 +128,7 @@ TEST_CASE("OpenMP beam search reuses one visited list per configured team") {
   CHECK_THROWS_AS(searcher.search_beam(queries, repeated_results, latencies), std::runtime_error);
 }
 
-TEST_CASE("SwarmSearch supports every shared visited-list implementation") {
+TEST_CASE("SwarmSearch uses the shared atomic visited bitset") {
   constexpr size_t n = 24;
   constexpr size_t dimension = 1;
   constexpr size_t degree = n - 1;
@@ -158,31 +158,18 @@ TEST_CASE("SwarmSearch supports every shared visited-list implementation") {
   std::vector<const data_t*> queries;
   for (index_t query_id : query_ids) queries.push_back(dataset.get_index_data_ptr(query_id));
 
-  std::vector<std::vector<pair_t>> expected;
-  for (VisitedListType type : {VisitedListType::Tag16, VisitedListType::Tag8,
-                               VisitedListType::AtomicBitsetFetchOr,
-                               VisitedListType::AtomicBitsetCompareExchange,
-                               VisitedListType::AtomicBitsetFetchOrSeqCst}) {
-    searcher.SP_.visited_list_type = type;
-    searcher.spawn_threads(1, 1);
+  searcher.spawn_threads(1, 1);
 
-    std::vector<std::vector<pair_t>> results;
-    std::vector<double> latencies;
-    searcher.search(queries, results, latencies);
-    searcher.kill_threads();
+  std::vector<std::vector<pair_t>> results;
+  std::vector<double> latencies;
+  searcher.search(queries, results, latencies);
+  searcher.kill_threads();
 
-    REQUIRE(results.size() == query_ids.size());
-    CHECK(latencies.size() == query_ids.size());
-    for (size_t query = 0; query < query_ids.size(); ++query) {
-      REQUIRE(results[query].size() == searcher.SP_.k);
-      CHECK(results[query][0].second == query_ids[query]);
-    }
-
-    if (expected.empty()) {
-      expected = results;
-    } else {
-      CHECK(results == expected);
-    }
+  REQUIRE(results.size() == query_ids.size());
+  CHECK(latencies.size() == query_ids.size());
+  for (size_t query = 0; query < query_ids.size(); ++query) {
+    REQUIRE(results[query].size() == searcher.SP_.k);
+    CHECK(results[query][0].second == query_ids[query]);
   }
 }
 

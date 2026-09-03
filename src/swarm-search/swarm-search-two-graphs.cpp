@@ -49,7 +49,7 @@ void* thread_main_two_graphs(void* arg) {
   std::atomic<uint>& query_id = pool.team_query_id_[team_id];
   pthread_mutex_t* mutex = &pool.team_mutex_[team_id];
   pthread_barrier_t* barrier = &pool.team_barrier_[team_id];
-  SharedVisitedList& team_list = *pool.team_list_[team_id];
+  AtomicVisitedBitset& team_list = *pool.team_list_[team_id];
   Beam& team_beam = pool.team_beam_[team_id];
 
   /* initialize the search */
@@ -180,15 +180,7 @@ bool SwarmSearch::check_termination_top_(size_t beam_position) const {
  * @return Beam 
 */
 Beam SwarmSearch::swarm_search_top_(const data_t* query, Beam& beam,
-                                    SharedVisitedList& shared_list) const {
-  // Dispatch once per search; insert() remains a direct, inlineable call in the hot loop.
-  return shared_list.visit(
-      [&](auto& concrete_list) { return swarm_search_top_impl_(query, beam, concrete_list); });
-}
-
-template <typename VisitedList>
-Beam SwarmSearch::swarm_search_top_impl_(const data_t* query, Beam& beam,
-                                         VisitedList& shared_list) const {
+                                    AtomicVisitedBitset& shared_list) const {
 
 #ifdef _RECORD_METRICS
   size_t local_distances = 0;

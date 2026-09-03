@@ -60,12 +60,14 @@ void* thread_main(void* arg) {
   std::atomic<uint>& query_id = pool.team_query_id_[team_id];
   pthread_mutex_t* mutex = &pool.team_mutex_[team_id];
   pthread_barrier_t* barrier = &pool.team_barrier_[team_id];
-  SharedVisitedList& team_list = *pool.team_list_[team_id];
+  AtomicVisitedBitset& team_list = *pool.team_list_[team_id];
   Beam& team_beam = pool.team_beam_[team_id];
   std::atomic<int>& team_tally = pool.team_tally_[team_id];
 
   /* initialize the search */
   if (thread_id == 0) {
+    // Include per-query list reset and team setup in reported latency.
+    tStart = std::chrono::high_resolution_clock::now();
     query_id.store(pool.query_counter_.fetch_add(1));  // increment, pass to other threads
     team_list.reset();  // initializes shared list for next iter
     team_beam.clear();
@@ -75,7 +77,6 @@ void* thread_main(void* arg) {
 
   // Batch search over the queries
   pthread_barrier_wait(barrier);
-  tStart = std::chrono::high_resolution_clock::now();
   uint q = query_id.load(std::memory_order_relaxed);
   while (q < pool.num_queries_) {
 
@@ -90,12 +91,13 @@ void* thread_main(void* arg) {
     team_beam.insert(candidates);
     pthread_mutex_unlock(mutex);  // unlock
     pthread_barrier_wait(barrier);
-    tEnd = std::chrono::high_resolution_clock::now();
 
     // team leader saves result and increments thread
     if (thread_id == 0) {
       (*pool.results_)[q] = team_beam.get_pair_vec();
+      tEnd = std::chrono::high_resolution_clock::now();
       (*pool.latencies_)[q] = std::chrono::duration<double, std::milli>(tEnd - tStart).count();
+      tStart = std::chrono::high_resolution_clock::now();
       query_id.store(pool.query_counter_.fetch_add(1));  // increment, pass to other threads
       team_list.reset();  // initializes shared list for next iter
       team_beam.clear();
@@ -104,7 +106,6 @@ void* thread_main(void* arg) {
 
     // all threads wait until done
     pthread_barrier_wait(barrier);
-    tStart = std::chrono::high_resolution_clock::now();
     q = query_id.load(std::memory_order_relaxed);
   }
 
@@ -176,19 +177,8 @@ bool SwarmSearch::check_termination_(size_t beam_position, std::atomic<int>& tal
  */
 Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, ThreadContext& ctx) const {
   const size_t team_id = ctx.team_id_;
-  SharedVisitedList& team_list = *(*ctx.thread_pool_).team_list_[team_id];
+  AtomicVisitedBitset& team_list = *(*ctx.thread_pool_).team_list_[team_id];
   std::atomic<int>& team_tally = (*ctx.thread_pool_).team_tally_[team_id];
-
-  // Dispatch once per search; insert() remains a direct, inlineable call in the hot loop.
-  return team_list.visit([&](auto& concrete_list) {
-    return swarm_search_visited_impl_(query, beam, concrete_list, team_tally);
-  });
-}
-
-template <typename VisitedList>
-Beam SwarmSearch::swarm_search_visited_impl_(const data_t* query, Beam& beam,
-                                             VisitedList& team_list,
-                                             std::atomic<int>& team_tally) const {
 
   size_t local_distances = 0;
   size_t local_hops = 0;

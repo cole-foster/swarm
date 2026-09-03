@@ -23,7 +23,6 @@ namespace swarm {
     using uint = uint32_t;
     using index_t = uint32_t;
     using data_t = float;
-    using tag_t = uint16_t;
     using pair_t = std::pair<float,index_t>;
     using worker_fn_t = void*(*)(void*); // function for threads
     using clock = std::chrono::steady_clock;
