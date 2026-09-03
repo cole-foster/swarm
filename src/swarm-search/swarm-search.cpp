@@ -36,10 +36,6 @@ SwarmSearch::~SwarmSearch() {
 void SwarmSearch::search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                          std::vector<double>& latencies) {
   if (!thread_pool_) throw std::runtime_error("ERROR: SwarmSearch, threads not initialized");
-  if (SP_.beam_merge_type != BeamMergeType::Locked &&
-      SP_.beam_queue_type != BeamQueueType::Search) {
-    throw std::invalid_argument("beam merges leader, sort, and kway require --beam-queue search");
-  }
   thread_pool_->search(queries, thread_main, results, latencies);
   return;
 }
@@ -92,7 +88,6 @@ void SwarmSearch::swarm_search_visited_impl_(const data_t* query, BeamType& beam
 
     index_t num_neighbors;
     const index_t* neighbors = get_neighbors_(current_node, num_neighbors);
-    beam.begin_batch();
     for (index_t i = 0; i < num_neighbors; i++) {
       if (SP_.max_neighbors > 0 && i >= SP_.max_neighbors) break;
       const index_t neighbor_node = neighbors[i];
@@ -102,7 +97,6 @@ void SwarmSearch::swarm_search_visited_impl_(const data_t* query, BeamType& beam
       local_distances++;
       beam.insert(neighbor_node, neighbor_dist);
     }
-    beam.end_batch();
   }
 
 #ifdef _RECORD_METRICS
@@ -130,10 +124,8 @@ void* thread_main(void* arg) {
   /* init pool context */
   ThreadPool& pool = *ctx.thread_pool_;
   std::atomic<uint>& query_id = pool.team_query_id_[team_id];
-  pthread_mutex_t* mutex = &pool.team_mutex_[team_id];
   pthread_barrier_t* barrier = &pool.team_barrier_[team_id];
   AtomicVisitedBitset& team_list = *pool.team_list_[team_id];
-  Beam& team_beam = pool.team_beam_[team_id];
   const SearchBeamViews& team_search_beams = pool.team_search_beams_[team_id];
   BeamMergeWorkspace& merge_workspace = pool.team_merge_workspace_[team_id];
   std::atomic<int>& team_tally = pool.team_tally_[team_id];
@@ -144,11 +136,6 @@ void* thread_main(void* arg) {
     tStart = std::chrono::high_resolution_clock::now();
     query_id.store(pool.query_counter_.fetch_add(1));  // increment, pass to other threads
     team_list.reset();  // initializes shared list for next iter
-    team_beam.clear();
-    if (SP.beam_merge_type == BeamMergeType::Locked ||
-        SP.beam_merge_type == BeamMergeType::Leader) {
-      team_beam.resize(SP.k);
-    }
     team_tally.store(0);
   }
 
@@ -158,64 +145,18 @@ void* thread_main(void* arg) {
   while (q < pool.num_queries_) {
 
     const data_t* query = (*pool.queries_)[q];
-    auto merge_candidates = [&](const auto& candidates) {
-      pthread_mutex_lock(mutex);
-      for (size_t i = 0; i < candidates.size(); i++) {
-        const Candidate& candidate = *candidates.at(i);
-        team_beam.insert(candidate.id, candidate.dist);
-      }
-      pthread_mutex_unlock(mutex);
-    };
-    auto search_and_merge = [&](auto& candidates) {
-      searcher.swarm_init_beam_impl_(query, start_nodes, candidates);
-      searcher.swarm_search_visited_impl_(query, candidates, ctx);
-      if (SP.beam_merge_type == BeamMergeType::Locked) merge_candidates(candidates);
-    };
-
-    switch (SP.beam_queue_type) {
-      case BeamQueueType::Baseline: {
-        Beam candidates = searcher.swarm_init_beam_(query, start_nodes);
-        candidates = searcher.swarm_search_visited_(query, candidates, ctx);
-        if (SP.beam_merge_type == BeamMergeType::Locked) merge_candidates(candidates);
-        break;
-      }
-      case BeamQueueType::Cursor: {
-        CursorBeam candidates(SP.k_top);
-        search_and_merge(candidates);
-        break;
-      }
-      case BeamQueueType::Search:
-        search_and_merge(ctx.search_beam_);
-        break;
-      case BeamQueueType::Batch:
-        search_and_merge(ctx.batch_beam_);
-        break;
-    }
+    searcher.swarm_init_beam_impl_(query, start_nodes, ctx.search_beam_);
+    searcher.swarm_search_visited_impl_(query, ctx.search_beam_, ctx);
     pthread_barrier_wait(barrier);
 
     // team leader saves result and increments thread
     if (thread_id == 0) {
-      switch (SP.beam_merge_type) {
-        case BeamMergeType::Locked:
-          (*pool.results_)[q] = team_beam.get_pair_vec();
-          break;
-        case BeamMergeType::Leader:
-          merge_search_beams_incremental(team_search_beams, SP.k, team_beam);
-          (*pool.results_)[q] = team_beam.get_pair_vec();
-          break;
-        case BeamMergeType::Sort:
-          merge_search_beams_sort(team_search_beams, SP.k, merge_workspace, (*pool.results_)[q]);
-          break;
-        case BeamMergeType::KWay:
-          merge_search_beams_kway(team_search_beams, SP.k, merge_workspace, (*pool.results_)[q]);
-          break;
-      }
+      merge_search_beams(team_search_beams, SP.k, merge_workspace, (*pool.results_)[q]);
       tEnd = std::chrono::high_resolution_clock::now();
       (*pool.latencies_)[q] = std::chrono::duration<double, std::milli>(tEnd - tStart).count();
       tStart = std::chrono::high_resolution_clock::now();
       query_id.store(pool.query_counter_.fetch_add(1));  // increment, pass to other threads
       team_list.reset();  // initializes shared list for next iter
-      team_beam.clear();
       team_tally.store(0);
     }
 

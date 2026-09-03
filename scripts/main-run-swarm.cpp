@@ -103,27 +103,8 @@ int main(int argc, char** argv) {
   /* termination options, neglecting two-stage for now */
   std::vector<size_t> vec_max_tally = {0};
   app.add_option("-M", vec_max_tally, "vec_max_tally");
-  std::string beam_queue_name = "baseline";
-  app.add_option("--beam-queue", beam_queue_name,
-                 "beam queue: baseline, cursor, search, or batch");
-  std::string beam_merge_name = "locked";
-  app.add_option("--beam-merge", beam_merge_name,
-                 "worker-beam merge: locked, leader, sort, or kway");
   CLI11_PARSE(app, argc, argv);
 
-  BeamQueueType beam_queue_type;
-  BeamMergeType beam_merge_type;
-  try {
-    beam_queue_type = beam_queue_type_from_string(beam_queue_name);
-    beam_merge_type = beam_merge_type_from_string(beam_merge_name);
-  } catch (const std::invalid_argument& error) {
-    fprintf(stderr, "%s\n", error.what());
-    return 2;
-  }
-  if (beam_merge_type != BeamMergeType::Locked && beam_queue_type != BeamQueueType::Search) {
-    fprintf(stderr, "beam merges leader, sort, and kway require --beam-queue search\n");
-    return 2;
-  }
   if (vec_num_threads_per_team.size() != vec_num_teams.size()) {
     fprintf(stderr, "--num_threads and --num_teams must have the same number of values\n");
     return 2;
@@ -178,8 +159,6 @@ int main(int argc, char** argv) {
   }
   engine.k = k;
   engine.SP->k = k;
-  engine.SP->beam_queue_type = beam_queue_type;
-  engine.SP->beam_merge_type = beam_merge_type;
   engine.SP->beam_width = start_beam_width;     // init, varied by vec or optimization
 
   // MARK: EVAL
@@ -226,15 +205,11 @@ int main(int argc, char** argv) {
   printf("Graph: %s\n", graph_path.c_str());
   printf("Type Starts: %d\n", engine.SP->type_starts);
   printf("Type List: %d\n", engine.SP->type_list);
-  printf("Beam Queue: %s\n", to_string(beam_queue_type));
-  printf("Beam Merge: %s\n", to_string(beam_merge_type));
   fflush(stdout);
 
   /* Prepare one results file for all target recall values. */
   std::string graph_path_name = helper::filename_stem(graph_path);
-  const std::string method_with_config = method_name + "-" + to_string(beam_queue_type) +
-                                         "-" + to_string(beam_merge_type);
-  helper::Results results(dataset_name, k, 0.0, graph_path_name, method_with_config,
+  helper::Results results(dataset_name, k, 0.0, graph_path_name, method_name,
                           "", true);
   auto header_str = results.init_results_file(out_directory);
   printf("%s\n", header_str.c_str());
@@ -274,7 +249,7 @@ int main(int argc, char** argv) {
         results.ave_hops = engine.ave_hops;
 
         // making unique search identifier
-        std::string search_params_id = method_with_config
+        std::string search_params_id = method_name
                     + "-w-" + std::to_string(engine.num_threads_per_team) 
                     + "-t-" + std::to_string(engine.num_teams)
                     + "-b-" + std::to_string(engine.SP->beam_width)
@@ -304,7 +279,7 @@ int main(int argc, char** argv) {
         results.ave_hops = engine.ave_hops;
 
         // making unique search identifier
-        std::string search_params_id = method_with_config
+        std::string search_params_id = method_name
                     + "-w-" + std::to_string(engine.num_threads_per_team)
                     + "-t-" + std::to_string(engine.num_teams)
                     + "-b-" + std::to_string(engine.SP->beam_width)

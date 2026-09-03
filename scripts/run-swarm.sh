@@ -8,14 +8,14 @@ trap 'status=$?; printf "run-parlay.sh failed at line %s (exit status %s)\n" "$L
 # paths
 DATA_DIR="/users/cfoste18/data/cfoste18/datasets/"
 GRAPH_DIR="/users/cfoste18/data/cfoste18/swarm/graphs/"
-RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/beam-merge/v7/"
+RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/9-3/"
 LOG_DIR="/users/cfoste18/data/cfoste18/swarm/logs/"
 
 SCRIPT_DIR="/users/cfoste18/data/cfoste18/swarm/swarm/build/scripts"
 EXECUTABLE="./run_swarm"
 
 usage() {
-  printf 'Usage: %s [DATASET]\n' "${0##*/}"
+  printf 'Usage: %s [DATASET] [K]\n' "${0##*/}"
   printf '\n'
   printf 'DATASET defaults to MSSPACEV10M and may be one of:\n'
   printf '  DEEP10M SIFT10M MSSPACEV10M\n'
@@ -44,15 +44,7 @@ NUM_THREADS=48
 # contain one beam width for each corresponding WORKERS_VEC/TEAM_VEC entry.
 # Fixed widths bypass optimization; each target-recall label repeats the same
 # fixed configurations, so normally use a single RECALL_VEC value in this mode.
-BEAM_VEC=(305 134 81 56 39 26 17 12 7 4) # k=10
-# BEAM_VEC=(711 333 213 154 106 76 50 37 23 11) # k=100
-
-# Merge implementations to compare. Option C is fixed as the worker queue.
-# Override the merge set from the environment, for example:
-# BEAM_MERGES="locked kway" ./run-swarm.sh MSSPACEV10M
-BEAM_QUEUE="search"
-# read -r -a BEAM_MERGE_VEC <<< "${BEAM_MERGES:-locked leader sort kway}"
-read -r -a BEAM_MERGE_VEC <<< "${BEAM_MERGES:-locked sort kway}"
+BEAM_VEC=()
 
 # MARK: DATASET
 case "$DATASET_NAME" in
@@ -101,7 +93,7 @@ esac
 
 # MARK: OUTPUT
 mkdir -p "$RESULTS_DIR" "$LOG_DIR"
-OUT="${LOG_DIR}swarm-merge-${DATASET_NAME}.log"
+OUT="${LOG_DIR}swarm-${DATASET_NAME}.log"
 
 SEARCH_ARGS=(
   -D "$DATASET_NAME"
@@ -131,8 +123,4 @@ printf '__________ RUNNING SWARM SEARCH FOR %s __________\n' "$DATASET_NAME"
 printf '=========================================================\n'
 cd "$SCRIPT_DIR"
 
-for BEAM_MERGE in "${BEAM_MERGE_VEC[@]}"; do
-  printf '__________ BEAM MERGE: %s __________\n' "$BEAM_MERGE"
-  "$EXECUTABLE" "${SEARCH_ARGS[@]}" --beam-queue "$BEAM_QUEUE" \
-    --beam-merge "$BEAM_MERGE" 2>&1 | tee -a "$OUT"
-done
+"$EXECUTABLE" "${SEARCH_ARGS[@]}" 2>&1 | tee -a "$OUT"

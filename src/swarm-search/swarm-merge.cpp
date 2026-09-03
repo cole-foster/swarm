@@ -22,47 +22,8 @@ void prepare_unique_output(size_t total, size_t max_results, BeamMergeWorkspace&
 
 }  // namespace
 
-void merge_search_beams_incremental(const SearchBeamViews& beams, size_t max_size,
-                                    Beam& merged_beam) {
-  merged_beam.clear();
-  merged_beam.resize(max_size);
-  for (const SearchBeam* beam : beams) {
-    for (size_t position = 0; position < beam->size(); ++position) {
-      const Candidate& candidate = *beam->at(position);
-      merged_beam.insert(candidate.id, candidate.dist);
-    }
-  }
-}
-
-void merge_search_beams_sort(const SearchBeamViews& beams, size_t max_results,
-                             BeamMergeWorkspace& workspace, std::vector<pair_t>& results) {
-  const size_t total = total_candidates(beams);
-  if (max_results == 0) {
-    workspace.candidates.clear();
-    workspace.seen.clear();
-    results.clear();
-    return;
-  }
-  workspace.candidates.clear();
-  workspace.candidates.reserve(total);
-  for (const SearchBeam* beam : beams) {
-    for (size_t position = 0; position < beam->size(); ++position) {
-      workspace.candidates.push_back(*beam->at(position));
-    }
-  }
-
-  std::sort(workspace.candidates.begin(), workspace.candidates.end());
-  prepare_unique_output(total, max_results, workspace, results);
-  for (const Candidate& candidate : workspace.candidates) {
-    if (workspace.seen.insert(candidate.id).second) {
-      results.emplace_back(candidate.dist, candidate.id);
-      if (results.size() == max_results) break;
-    }
-  }
-}
-
-void merge_search_beams_kway(const SearchBeamViews& beams, size_t max_results,
-                             BeamMergeWorkspace& workspace, std::vector<pair_t>& results) {
+void merge_search_beams(const SearchBeamViews& beams, size_t max_results,
+                        BeamMergeWorkspace& workspace, std::vector<pair_t>& results) {
   workspace.heap.clear();
   workspace.seen.clear();
   results.clear();
