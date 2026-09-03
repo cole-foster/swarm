@@ -9,6 +9,8 @@
 ///
 #include <algorithm>
 #include <queue>
+#include <stdexcept>
+#include <string>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -35,6 +37,36 @@ struct Candidate {
   inline bool operator==(const Candidate& x) const { return id == x.id; }
   inline bool operator!=(const Candidate& x) const { return id != x.id; }
 };  // class Candidate
+
+enum class BeamQueueType {
+  Baseline,
+  Cursor,
+  Search,
+  Batch,
+};
+
+inline const char* to_string(BeamQueueType type) {
+  switch (type) {
+    case BeamQueueType::Baseline:
+      return "baseline";
+    case BeamQueueType::Cursor:
+      return "cursor";
+    case BeamQueueType::Search:
+      return "search";
+    case BeamQueueType::Batch:
+      return "batch";
+  }
+  throw std::invalid_argument("unknown beam-queue type");
+}
+
+inline BeamQueueType beam_queue_type_from_string(const std::string& name) {
+  if (name == "baseline") return BeamQueueType::Baseline;
+  if (name == "cursor") return BeamQueueType::Cursor;
+  if (name == "search") return BeamQueueType::Search;
+  if (name == "batch") return BeamQueueType::Batch;
+  throw std::invalid_argument("unknown beam-queue type '" + name +
+                              "' (expected baseline, cursor, search, or batch)");
+}
 
 
 // Beam: ordered by increasing distance
@@ -142,7 +174,269 @@ class Beam {
       queue_[i].flag = false;
     }
   }
+
+  // Common no-op batching API used by the queue experiments.
+  inline void begin_batch() {}
+  inline void end_batch() {}
 };  // class Beam
+
+
+///@brief Sorted-vector beam with a cursor for the next unexpanded candidate.
+///
+/// CheckDuplicates controls whether insert performs the baseline linear ID scan.
+template <bool CheckDuplicates>
+class CursorBeamBase {
+ private:
+  std::vector<Candidate> queue_{};
+  size_t max_size_{1};
+  size_t next_{0};
+
+ public:
+  CursorBeamBase() noexcept { queue_.reserve(max_size_); }
+  explicit CursorBeamBase(size_t max_size) : max_size_(max_size) {
+    assert(max_size_ > 0);
+    queue_.reserve(max_size_);
+  }
+
+  inline bool insert(index_t id, float dist, bool flag = false) {
+    if (queue_.size() >= max_size_ && dist >= queue_.back().dist) return false;
+
+    Candidate cand(id, dist, flag);
+    if constexpr (CheckDuplicates) {
+      if (std::find(queue_.begin(), queue_.end(), cand) != queue_.end()) return false;
+    }
+
+    const size_t old_next = next_;
+    if (queue_.size() >= max_size_) queue_.pop_back();
+
+    auto position_it = std::lower_bound(queue_.begin(), queue_.end(), cand);
+    const size_t position = static_cast<size_t>(position_it - queue_.begin());
+    queue_.insert(position_it, cand);
+
+    if (position <= old_next) {
+      next_ = cand.flag ? std::min(old_next + 1, queue_.size()) : position;
+    } else if (next_ > queue_.size()) {
+      next_ = queue_.size();
+    }
+    return true;
+  }
+
+  inline void insert(const Candidate& cand) { insert(cand.id, cand.dist, cand.flag); }
+
+  inline const Candidate* at(size_t pos) const {
+    if (pos >= queue_.size()) return nullptr;
+    return &queue_[pos];
+  }
+
+  inline bool mark(size_t pos) {
+    if (pos >= queue_.size()) return false;
+    queue_[pos].flag = true;
+    return true;
+  }
+
+  inline size_t get_next() {
+    while (next_ < queue_.size() && queue_[next_].flag) ++next_;
+    return next_;
+  }
+
+  inline size_t get_next_and_mark() {
+    const size_t position = get_next();
+    if (position < queue_.size()) {
+      queue_[position].flag = true;
+      ++next_;
+    }
+    return position;
+  }
+
+  inline std::vector<Candidate> get_beam_vec() const { return queue_; }
+
+  inline std::vector<pair_t> get_pair_vec() const {
+    std::vector<pair_t> pairs;
+    pairs.reserve(queue_.size());
+    for (const Candidate& candidate : queue_) pairs.emplace_back(candidate.dist, candidate.id);
+    return pairs;
+  }
+
+  inline size_t size() const { return queue_.size(); }
+  inline bool empty() const { return queue_.empty(); }
+
+  inline void clear() {
+    queue_.clear();
+    next_ = 0;
+  }
+
+  inline void resize(size_t max_size) {
+    max_size_ = max_size;
+    if (max_size_ < queue_.size()) queue_.resize(max_size_);
+    if (max_size_ > queue_.capacity()) queue_.reserve(max_size_);
+    if (next_ > queue_.size()) next_ = queue_.size();
+  }
+
+  inline void reset_marks() {
+    for (Candidate& candidate : queue_) candidate.flag = false;
+    next_ = 0;
+  }
+
+  inline void begin_batch() {}
+  inline void end_batch() {}
+};
+
+using CursorBeam = CursorBeamBase<true>;
+// The normal search path guarantees uniqueness before insert via its visited list.
+using SearchBeam = CursorBeamBase<false>;
+
+
+///@brief SearchBeam that merges all candidates found during one expansion at once.
+class BatchBeam {
+ private:
+  std::vector<Candidate> queue_{};
+  std::vector<Candidate> pending_{};
+  std::vector<Candidate> scratch_{};
+  size_t max_size_{1};
+  size_t next_{0};
+  bool batching_{false};
+
+  inline bool insert_immediate(const Candidate& cand) {
+    if (queue_.size() >= max_size_ && cand.dist >= queue_.back().dist) return false;
+
+    const size_t old_next = next_;
+    if (queue_.size() >= max_size_) queue_.pop_back();
+
+    auto position_it = std::lower_bound(queue_.begin(), queue_.end(), cand);
+    const size_t position = static_cast<size_t>(position_it - queue_.begin());
+    queue_.insert(position_it, cand);
+    if (position <= old_next) {
+      next_ = cand.flag ? std::min(old_next + 1, queue_.size()) : position;
+    } else if (next_ > queue_.size()) {
+      next_ = queue_.size();
+    }
+    return true;
+  }
+
+ public:
+  BatchBeam() noexcept { queue_.reserve(max_size_); }
+  explicit BatchBeam(size_t max_size) : max_size_(max_size) {
+    assert(max_size_ > 0);
+    queue_.reserve(max_size_);
+    scratch_.reserve(max_size_);
+  }
+
+  inline bool insert(index_t id, float dist, bool flag = false) {
+    Candidate cand(id, dist, flag);
+    if (!batching_) return insert_immediate(cand);
+    if (queue_.size() >= max_size_ && dist >= queue_.back().dist) return false;
+    pending_.push_back(cand);
+    return true;
+  }
+
+  inline void insert(const Candidate& cand) { insert(cand.id, cand.dist, cand.flag); }
+
+  inline void begin_batch() {
+    assert(!batching_);
+    pending_.clear();
+    batching_ = true;
+  }
+
+  inline void end_batch() {
+    assert(batching_);
+    batching_ = false;
+    if (pending_.empty()) return;
+
+    std::sort(pending_.begin(), pending_.end());
+    scratch_.clear();
+    if (scratch_.capacity() < max_size_) scratch_.reserve(max_size_);
+
+    size_t queue_pos = 0;
+    size_t pending_pos = 0;
+    size_t first_unmarked = max_size_;
+    while (scratch_.size() < max_size_ &&
+           (queue_pos < queue_.size() || pending_pos < pending_.size())) {
+      const bool take_pending =
+          queue_pos >= queue_.size() ||
+          (pending_pos < pending_.size() && pending_[pending_pos] < queue_[queue_pos]);
+      const Candidate& candidate = take_pending ? pending_[pending_pos++] : queue_[queue_pos++];
+      if (!candidate.flag && first_unmarked == max_size_) first_unmarked = scratch_.size();
+      scratch_.push_back(candidate);
+    }
+
+    queue_.swap(scratch_);
+    next_ = first_unmarked == max_size_ ? queue_.size() : first_unmarked;
+    pending_.clear();
+  }
+
+  inline const Candidate* at(size_t pos) const {
+    assert(!batching_);
+    if (pos >= queue_.size()) return nullptr;
+    return &queue_[pos];
+  }
+
+  inline bool mark(size_t pos) {
+    assert(!batching_);
+    if (pos >= queue_.size()) return false;
+    queue_[pos].flag = true;
+    return true;
+  }
+
+  inline size_t get_next() {
+    assert(!batching_);
+    while (next_ < queue_.size() && queue_[next_].flag) ++next_;
+    return next_;
+  }
+
+  inline size_t get_next_and_mark() {
+    const size_t position = get_next();
+    if (position < queue_.size()) {
+      queue_[position].flag = true;
+      ++next_;
+    }
+    return position;
+  }
+
+  inline std::vector<Candidate> get_beam_vec() const {
+    assert(!batching_);
+    return queue_;
+  }
+
+  inline std::vector<pair_t> get_pair_vec() const {
+    assert(!batching_);
+    std::vector<pair_t> pairs;
+    pairs.reserve(queue_.size());
+    for (const Candidate& candidate : queue_) pairs.emplace_back(candidate.dist, candidate.id);
+    return pairs;
+  }
+
+  inline size_t size() const {
+    assert(!batching_);
+    return queue_.size();
+  }
+
+  inline bool empty() const {
+    assert(!batching_);
+    return queue_.empty();
+  }
+
+  inline void clear() {
+    queue_.clear();
+    pending_.clear();
+    next_ = 0;
+    batching_ = false;
+  }
+
+  inline void resize(size_t max_size) {
+    assert(!batching_);
+    max_size_ = max_size;
+    if (max_size_ < queue_.size()) queue_.resize(max_size_);
+    if (max_size_ > queue_.capacity()) queue_.reserve(max_size_);
+    if (max_size_ > scratch_.capacity()) scratch_.reserve(max_size_);
+    if (next_ > queue_.size()) next_ = queue_.size();
+  }
+
+  inline void reset_marks() {
+    assert(!batching_);
+    for (Candidate& candidate : queue_) candidate.flag = false;
+    next_ = 0;
+  }
+};
 
 
 

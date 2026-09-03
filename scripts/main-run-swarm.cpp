@@ -102,7 +102,18 @@ int main(int argc, char** argv) {
   /* termination options, neglecting two-stage for now */
   std::vector<size_t> vec_max_tally = {0};
   app.add_option("-M", vec_max_tally, "vec_max_tally");
+  std::string beam_queue_name = "baseline";
+  app.add_option("--beam-queue", beam_queue_name,
+                 "beam queue: baseline, cursor, search, or batch");
   CLI11_PARSE(app, argc, argv);
+
+  BeamQueueType beam_queue_type;
+  try {
+    beam_queue_type = beam_queue_type_from_string(beam_queue_name);
+  } catch (const std::invalid_argument& error) {
+    fprintf(stderr, "%s\n", error.what());
+    return 2;
+  }
 
   // MARK: LOAD
   printf("Loading dataset...\n");
@@ -142,6 +153,7 @@ int main(int argc, char** argv) {
   }
   engine.k = k;
   engine.SP->k = k;
+  engine.SP->beam_queue_type = beam_queue_type;
   engine.SP->beam_width = start_beam_width;     // init, varied by vec or optimization
 
   // MARK: EVAL
@@ -188,11 +200,13 @@ int main(int argc, char** argv) {
   printf("Graph: %s\n", graph_path.c_str());
   printf("Type Starts: %d\n", engine.SP->type_starts);
   printf("Type List: %d\n", engine.SP->type_list);
+  printf("Beam Queue: %s\n", to_string(beam_queue_type));
   fflush(stdout);
 
   /* Prepare one results file for all target recall values. */
   std::string graph_path_name = helper::filename_stem(graph_path);
-  helper::Results results(dataset_name, k, 0.0, graph_path_name, method_name,
+  const std::string method_with_queue = method_name + "-" + to_string(beam_queue_type);
+  helper::Results results(dataset_name, k, 0.0, graph_path_name, method_with_queue,
                           "", true);
   auto header_str = results.init_results_file(out_directory);
   printf("%s\n", header_str.c_str());
@@ -232,7 +246,7 @@ int main(int argc, char** argv) {
         results.ave_hops = engine.ave_hops;
 
         // making unique search identifier
-        std::string search_params_id = std::string(method_name)
+        std::string search_params_id = method_with_queue
                     + "-w-" + std::to_string(engine.num_threads_per_team) 
                     + "-t-" + std::to_string(engine.num_teams)
                     + "-b-" + std::to_string(engine.SP->beam_width)
@@ -264,7 +278,7 @@ int main(int argc, char** argv) {
           results.ave_hops = engine.ave_hops;
 
           // making unique search identifier
-          std::string search_params_id = std::string(method_name)
+          std::string search_params_id = method_with_queue
                       + "-w-" + std::to_string(engine.num_threads_per_team) 
                       + "-t-" + std::to_string(engine.num_teams)
                       + "-b-" + std::to_string(engine.SP->beam_width)

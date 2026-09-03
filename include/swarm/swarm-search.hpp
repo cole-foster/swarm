@@ -37,6 +37,8 @@ struct ThreadContext {
   size_t team_id_{0};
   size_t num_threads_per_team_{1};
   TagArray* visited_list_{nullptr};  // owning
+  SearchBeam search_beam_{};
+  BatchBeam batch_beam_{};
 
   ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool, size_t thread_id, size_t team_id);
 
@@ -48,7 +50,9 @@ struct ThreadContext {
         thread_pool_(other.thread_pool_),
         thread_id_(other.thread_id_),
         team_id_(other.team_id_),
-        visited_list_(other.visited_list_) {
+        visited_list_(other.visited_list_),
+        search_beam_(std::move(other.search_beam_)),
+        batch_beam_(std::move(other.batch_beam_)) {
     other.searcher_ = nullptr;
     other.thread_pool_ = nullptr;
     other.thread_id_ = 0;
@@ -63,6 +67,8 @@ struct ThreadContext {
       thread_id_ = other.thread_id_;
       team_id_ = other.team_id_;
       visited_list_ = other.visited_list_;
+      search_beam_ = std::move(other.search_beam_);
+      batch_beam_ = std::move(other.batch_beam_);
       other.searcher_ = nullptr;
       other.thread_pool_ = nullptr;
       other.thread_id_ = 0;
@@ -157,6 +163,7 @@ struct SwarmSearchParams {
   int type_starts {1};    // 0: no redistribution, 1: redistribute all nodes evenly, 2: dynamic redistribution
   int type_list {0};    // 0: visited list, 1: explored list, 2: independent
   int type_edges {0};     // 0: closest, 1: furthest, 2: random
+  BeamQueueType beam_queue_type {BeamQueueType::Baseline};
 
   /* testing */
   bool search_bottom = true;     // if false, skip the search over graph (to test quality of start nodes )
@@ -202,6 +209,9 @@ class SwarmSearch {
   Beam beam_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
                        TagArray& visited_list, size_t& local_distances, size_t& local_hops) const;
   Beam swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes) const;
+  template <typename BeamType>
+  void swarm_init_beam_impl_(const data_t* query, const std::vector<index_t>& start_nodes,
+                             BeamType& beam) const;
   bool check_termination_(size_t beam_position) const;
   bool check_termination_(size_t beam_position, std::atomic<int>& tally, bool& flag_tallied) const;
   bool check_termination_sparse_(size_t beam_position) const;
@@ -212,6 +222,8 @@ class SwarmSearch {
   Beam internal_beam_search(const data_t* query, Beam& beam, TagArray& visited_list,
                             size_t& local_distances, size_t& local_hops) const;
   Beam swarm_search_visited_(const data_t* query, Beam& beam, ThreadContext& ctx) const;
+  template <typename BeamType>
+  void swarm_search_visited_impl_(const data_t* query, BeamType& beam, ThreadContext& ctx) const;
 
   /* swarm search over a sampled version of the graph */
   Beam swarm_search_sparse_(const data_t* query, Beam& beam, ThreadContext& ctx) const;

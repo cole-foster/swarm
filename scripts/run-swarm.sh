@@ -8,7 +8,7 @@ trap 'status=$?; printf "run-parlay.sh failed at line %s (exit status %s)\n" "$L
 # paths
 DATA_DIR="/users/cfoste18/data/cfoste18/datasets/"
 GRAPH_DIR="/users/cfoste18/data/cfoste18/swarm/graphs/"
-RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/visited-list/v3/"
+RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/beam-queue/v1/"
 LOG_DIR="/users/cfoste18/data/cfoste18/swarm/logs/"
 
 SCRIPT_DIR="/users/cfoste18/data/cfoste18/swarm/swarm/build/scripts"
@@ -44,6 +44,10 @@ NUM_THREADS=48
 # to evaluate those beam widths instead, e.g. (16 32 64 128). Use a single
 # RECALL_VEC value for an explicit sweep to avoid repeating it per target.
 BEAM_VEC=()
+
+# Beam implementations to compare. Override from the environment, for example:
+# BEAM_QUEUES="baseline batch" ./run-swarm.sh MSSPACEV10M
+read -r -a BEAM_QUEUE_VEC <<< "${BEAM_QUEUES:-baseline cursor search batch}"
 
 # MARK: DATASET
 case "$DATASET_NAME" in
@@ -122,4 +126,7 @@ printf '__________ RUNNING SWARM SEARCH FOR %s __________\n' "$DATASET_NAME"
 printf '=========================================================\n'
 cd "$SCRIPT_DIR"
 
-"$EXECUTABLE" "${SEARCH_ARGS[@]}" 2>&1 | tee -a "$OUT"
+for BEAM_QUEUE in "${BEAM_QUEUE_VEC[@]}"; do
+  printf '__________ BEAM QUEUE: %s __________\n' "$BEAM_QUEUE"
+  "$EXECUTABLE" "${SEARCH_ARGS[@]}" --beam-queue "$BEAM_QUEUE" 2>&1 | tee -a "$OUT"
+done

@@ -1,11 +1,13 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 
+#include <algorithm>
 #include <swarm/common.hpp>
 #include <swarm/dataset.hpp>
 #include <doctest.h>
 #include <swarm/graph.hpp>
 #include <swarm/list.hpp>
 #include <swarm/swarm-search.hpp>
+#include <unordered_set>
 
 using namespace swarm;
 
@@ -128,7 +130,7 @@ TEST_CASE("OpenMP beam search reuses one visited list per configured team") {
   CHECK_THROWS_AS(searcher.search_beam(queries, repeated_results, latencies), std::runtime_error);
 }
 
-TEST_CASE("SwarmSearch uses the shared atomic visited bitset") {
+TEST_CASE("SwarmSearch queue variants preserve single-worker search results") {
   constexpr size_t n = 24;
   constexpr size_t dimension = 1;
   constexpr size_t degree = n - 1;
@@ -160,17 +162,47 @@ TEST_CASE("SwarmSearch uses the shared atomic visited bitset") {
 
   searcher.spawn_threads(1, 1);
 
-  std::vector<std::vector<pair_t>> results;
+  std::vector<std::vector<pair_t>> baseline_results;
   std::vector<double> latencies;
-  searcher.search(queries, results, latencies);
+  for (const BeamQueueType type : {BeamQueueType::Baseline, BeamQueueType::Cursor,
+                                   BeamQueueType::Search, BeamQueueType::Batch}) {
+    searcher.SP_.beam_queue_type = type;
+    std::vector<std::vector<pair_t>> results;
+    searcher.search(queries, results, latencies);
+
+    if (type == BeamQueueType::Baseline) {
+      baseline_results = results;
+    } else {
+      CHECK(results == baseline_results);
+    }
+
+    REQUIRE(results.size() == query_ids.size());
+    CHECK(latencies.size() == query_ids.size());
+    for (size_t query = 0; query < query_ids.size(); ++query) {
+      REQUIRE(results[query].size() == searcher.SP_.k);
+      CHECK(results[query][0].second == query_ids[query]);
+    }
+  }
   searcher.kill_threads();
 
-  REQUIRE(results.size() == query_ids.size());
-  CHECK(latencies.size() == query_ids.size());
-  for (size_t query = 0; query < query_ids.size(); ++query) {
-    REQUIRE(results[query].size() == searcher.SP_.k);
-    CHECK(results[query][0].second == query_ids[query]);
+  // Exercise each implementation with multiple workers sharing the CAS visited list.
+  for (size_t worker = 0; worker < 4; ++worker) {
+    searcher.set_start_nodes(worker, {static_cast<index_t>(worker)});
   }
+  searcher.spawn_threads(4, 1);
+  for (const BeamQueueType type : {BeamQueueType::Baseline, BeamQueueType::Cursor,
+                                   BeamQueueType::Search, BeamQueueType::Batch}) {
+    searcher.SP_.beam_queue_type = type;
+    std::vector<std::vector<pair_t>> results;
+    searcher.search(queries, results, latencies);
+    REQUIRE(results.size() == query_ids.size());
+    for (const auto& query_results : results) {
+      CHECK(std::is_sorted(query_results.begin(), query_results.end()));
+      std::unordered_set<index_t> result_ids;
+      for (const pair_t& result : query_results) CHECK(result_ids.insert(result.second).second);
+    }
+  }
+  searcher.kill_threads();
 }
 
 // TEST_CASE("SwarmSearchThreadPool construct/renew/destroy") {

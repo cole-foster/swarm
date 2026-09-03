@@ -40,6 +40,75 @@ void SwarmSearch::search(const std::vector<const data_t*>& queries, std::vector<
   return;
 }
 
+template <typename BeamType>
+void SwarmSearch::swarm_init_beam_impl_(const data_t* query, const std::vector<index_t>& start_nodes,
+                                        BeamType& beam) const {
+  beam.clear();
+  beam.resize(SP_.k_top);
+
+#ifdef _RECORD_METRICS
+  const size_t local_distances = start_nodes.size();
+#endif
+
+  for (const index_t start_node : start_nodes) {
+    beam.insert(start_node, compute_distance_(query, start_node));
+  }
+
+#ifdef _RECORD_METRICS
+  metrics_distance_computations_top_.fetch_add(local_distances);
+  metrics_hops_top_.fetch_add(1);
+  metrics_distance_computations_.fetch_add(local_distances);
+  metrics_hops_.fetch_add(1);
+#endif
+}
+
+template <typename BeamType>
+void SwarmSearch::swarm_search_visited_impl_(const data_t* query, BeamType& beam, ThreadContext& ctx) const {
+  const size_t team_id = ctx.team_id_;
+  AtomicVisitedBitset& team_list = *ctx.thread_pool_->team_list_[team_id];
+  std::atomic<int>& team_tally = ctx.thread_pool_->team_tally_[team_id];
+
+  size_t local_distances = 0;
+  size_t local_hops = 0;
+
+  beam.resize(std::max(SP_.k, std::max(SP_.max_beam_width, SP_.beam_width)));
+  const auto init_beam = beam.get_beam_vec();
+  for (const Candidate& candidate : init_beam) team_list.insert(candidate.id);
+  beam.reset_marks();
+
+  bool flag_tallied = false;
+  size_t num_steps = 0;
+  while (++num_steps <= SP_.max_steps) {
+    const size_t beam_pos = beam.get_next_and_mark();
+    if (beam_pos >= beam.size()) break;
+    if (check_termination_(beam_pos, team_tally, flag_tallied)) break;
+
+    const index_t current_node = beam.at(beam_pos)->id;
+    local_hops++;
+
+    index_t num_neighbors;
+    const index_t* neighbors = get_neighbors_(current_node, num_neighbors);
+    beam.begin_batch();
+    for (index_t i = 0; i < num_neighbors; i++) {
+      if (SP_.max_neighbors > 0 && i >= SP_.max_neighbors) break;
+      const index_t neighbor_node = neighbors[i];
+      if (!team_list.insert(neighbor_node)) continue;
+
+      const float neighbor_dist = compute_distance_(query, neighbor_node);
+      local_distances++;
+      beam.insert(neighbor_node, neighbor_dist);
+    }
+    beam.end_batch();
+  }
+
+#ifdef _RECORD_METRICS
+  metrics_hops_.fetch_add(local_hops);
+  metrics_distance_computations_.fetch_add(local_distances);
+#endif
+
+  beam.resize(SP_.k);
+}
+
 // MARK: MAIN
 /* main function run continuously by the threads */
 void* thread_main(void* arg) {
@@ -80,16 +149,40 @@ void* thread_main(void* arg) {
   uint q = query_id.load(std::memory_order_relaxed);
   while (q < pool.num_queries_) {
 
-    /* initialize the beam */
-    Beam candidates = searcher.swarm_init_beam_((*pool.queries_)[q], start_nodes);
+    const data_t* query = (*pool.queries_)[q];
+    auto merge_candidates = [&](const auto& candidates) {
+      pthread_mutex_lock(mutex);
+      for (size_t i = 0; i < candidates.size(); i++) {
+        const Candidate& candidate = *candidates.at(i);
+        team_beam.insert(candidate.id, candidate.dist);
+      }
+      pthread_mutex_unlock(mutex);
+    };
+    auto search_and_merge = [&](auto& candidates) {
+      searcher.swarm_init_beam_impl_(query, start_nodes, candidates);
+      searcher.swarm_search_visited_impl_(query, candidates, ctx);
+      merge_candidates(candidates);
+    };
 
-    /* perform the search over the graph */
-    candidates = searcher.swarm_search_visited_((*pool.queries_)[q], candidates, ctx);
-
-    // merge the queues
-    pthread_mutex_lock(mutex);  // lock
-    team_beam.insert(candidates);
-    pthread_mutex_unlock(mutex);  // unlock
+    switch (SP.beam_queue_type) {
+      case BeamQueueType::Baseline: {
+        Beam candidates = searcher.swarm_init_beam_(query, start_nodes);
+        candidates = searcher.swarm_search_visited_(query, candidates, ctx);
+        merge_candidates(candidates);
+        break;
+      }
+      case BeamQueueType::Cursor: {
+        CursorBeam candidates(SP.k_top);
+        search_and_merge(candidates);
+        break;
+      }
+      case BeamQueueType::Search:
+        search_and_merge(ctx.search_beam_);
+        break;
+      case BeamQueueType::Batch:
+        search_and_merge(ctx.batch_beam_);
+        break;
+    }
     pthread_barrier_wait(barrier);
 
     // team leader saves result and increments thread
@@ -116,25 +209,7 @@ void* thread_main(void* arg) {
 /* init the beam from the start nodes */
 Beam SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes) const {
   Beam beam(SP_.k_top);
-
-#ifdef _RECORD_METRICS
-  size_t local_distances = start_nodes.size();
-#endif
-
-  // Examine the start nodes
-  for (const index_t& start_node : start_nodes) {
-    float dist = compute_distance_(query, start_node);
-    beam.insert(start_node, dist);
-  }
-
-#ifdef _RECORD_METRICS
-  metrics_distance_computations_top_.fetch_add(local_distances);
-  metrics_hops_top_.fetch_add(1);
-  metrics_distance_computations_.fetch_add(local_distances);
-  metrics_hops_.fetch_add(1);
-#endif
-
-  beam.resize(SP_.k_top);
+  swarm_init_beam_impl_(query, start_nodes, beam);
   return beam;
 }  // fn swarm_search_starts_exhaustive_
 
@@ -176,61 +251,7 @@ bool SwarmSearch::check_termination_(size_t beam_position, std::atomic<int>& tal
  * @return Beam
  */
 Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, ThreadContext& ctx) const {
-  const size_t team_id = ctx.team_id_;
-  AtomicVisitedBitset& team_list = *(*ctx.thread_pool_).team_list_[team_id];
-  std::atomic<int>& team_tally = (*ctx.thread_pool_).team_tally_[team_id];
-
-  size_t local_distances = 0;
-  size_t local_hops = 0;
-
-  /* re-init the beam list */
-  beam.resize(std::max(SP_.k, std::max(SP_.max_beam_width, SP_.beam_width)));
-  {  // update the shared list
-    auto init_beam = beam.get_beam_vec();
-    for (auto v : init_beam) {
-      team_list.insert(v.id);
-    }
-  }
-  beam.reset_marks();
-
-  /* perform the swarm search loop: shared visited list */
-  bool flag_tallied = false;
-  size_t num_steps = 0;
-  while (++num_steps <= SP_.max_steps) {
-    size_t beam_pos = beam.get_next_and_mark();
-    if (beam_pos >= beam.size()) break;  // nothing left to explore
-
-    /* stopping criteria */
-    if (check_termination_(beam_pos, team_tally, flag_tallied)) break;
-
-    /* exploring this node */
-    const Candidate& current_candidate = *beam.at(beam_pos);
-    index_t current_node = current_candidate.id;
-    local_hops++;
-
-    /* iterate through the neighbors */
-    index_t num_neighbors;
-    const index_t* neighbors = get_neighbors_(current_node, num_neighbors);
-    for (index_t i = 0; i < num_neighbors; i++) {
-      if (SP_.max_neighbors > 0 && i >= SP_.max_neighbors) break;
-      index_t neighbor_node = neighbors[i];
-
-      // skip if already visited (SHARED LIST)
-      if (!team_list.insert(neighbor_node)) continue;
-
-      // add to the beam (if applicable)
-      float neighbor_dist = compute_distance_(query, neighbor_node);
-      local_distances++;
-      beam.insert(neighbor_node, neighbor_dist);
-    }
-  }
-
-#ifdef _RECORD_METRICS
-  metrics_hops_.fetch_add(local_hops);
-  metrics_distance_computations_.fetch_add(local_distances);
-#endif
-
-  beam.resize(SP_.k);
+  swarm_search_visited_impl_(query, beam, ctx);
   return beam;
 }
 
