@@ -8,7 +8,7 @@ trap 'status=$?; printf "run-parlay.sh failed at line %s (exit status %s)\n" "$L
 # paths
 DATA_DIR="/users/cfoste18/data/cfoste18/datasets/"
 GRAPH_DIR="/users/cfoste18/data/cfoste18/swarm/graphs/"
-RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/beam-queue/v1/"
+RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/beam-merge/v7/"
 LOG_DIR="/users/cfoste18/data/cfoste18/swarm/logs/"
 
 SCRIPT_DIR="/users/cfoste18/data/cfoste18/swarm/swarm/build/scripts"
@@ -29,7 +29,7 @@ fi
 # MARK: SEARCH PARAMS
 DATASET_NAME="${1:-MSSPACEV10M}"
 NUM_QUERIES=10000
-K=10
+K="${2:-10}"
 GRAPH_NAME="VAMANA"
 
 RECALL_VEC=(0.99) #0.5 0.6 0.7 0.8 0.85 0.90 0.925 0.95 0.96 0.97 0.98 0.99 0.9925 0.995)
@@ -40,14 +40,19 @@ TALLY_VEC=(0 2 3 4 5 7 10 13 20 39) # 80% consensus
 START_BEAM_WIDTH=4
 NUM_THREADS=48
 
-# Leave empty to optimize beam width for RECALL_VEC. Populate this array
-# to evaluate those beam widths instead, e.g. (16 32 64 128). Use a single
-# RECALL_VEC value for an explicit sweep to avoid repeating it per target.
-BEAM_VEC=()
+# Leave empty to optimize beam width for RECALL_VEC. When populated, this must
+# contain one beam width for each corresponding WORKERS_VEC/TEAM_VEC entry.
+# Fixed widths bypass optimization; each target-recall label repeats the same
+# fixed configurations, so normally use a single RECALL_VEC value in this mode.
+BEAM_VEC=(305 134 81 56 39 26 17 12 7 4) # k=10
+# BEAM_VEC=(711 333 213 154 106 76 50 37 23 11) # k=100
 
-# Beam implementations to compare. Override from the environment, for example:
-# BEAM_QUEUES="baseline batch" ./run-swarm.sh MSSPACEV10M
-read -r -a BEAM_QUEUE_VEC <<< "${BEAM_QUEUES:-baseline cursor search batch}"
+# Merge implementations to compare. Option C is fixed as the worker queue.
+# Override the merge set from the environment, for example:
+# BEAM_MERGES="locked kway" ./run-swarm.sh MSSPACEV10M
+BEAM_QUEUE="search"
+# read -r -a BEAM_MERGE_VEC <<< "${BEAM_MERGES:-locked leader sort kway}"
+read -r -a BEAM_MERGE_VEC <<< "${BEAM_MERGES:-locked sort kway}"
 
 # MARK: DATASET
 case "$DATASET_NAME" in
@@ -96,7 +101,7 @@ esac
 
 # MARK: OUTPUT
 mkdir -p "$RESULTS_DIR" "$LOG_DIR"
-OUT="${LOG_DIR}swarm-beam-${DATASET_NAME}.log"
+OUT="${LOG_DIR}swarm-merge-${DATASET_NAME}.log"
 
 SEARCH_ARGS=(
   -D "$DATASET_NAME"
@@ -126,7 +131,8 @@ printf '__________ RUNNING SWARM SEARCH FOR %s __________\n' "$DATASET_NAME"
 printf '=========================================================\n'
 cd "$SCRIPT_DIR"
 
-for BEAM_QUEUE in "${BEAM_QUEUE_VEC[@]}"; do
-  printf '__________ BEAM QUEUE: %s __________\n' "$BEAM_QUEUE"
-  "$EXECUTABLE" "${SEARCH_ARGS[@]}" --beam-queue "$BEAM_QUEUE" 2>&1 | tee -a "$OUT"
+for BEAM_MERGE in "${BEAM_MERGE_VEC[@]}"; do
+  printf '__________ BEAM MERGE: %s __________\n' "$BEAM_MERGE"
+  "$EXECUTABLE" "${SEARCH_ARGS[@]}" --beam-queue "$BEAM_QUEUE" \
+    --beam-merge "$BEAM_MERGE" 2>&1 | tee -a "$OUT"
 done

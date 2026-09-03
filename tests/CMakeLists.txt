@@ -40,3 +40,7 @@ add_executable(test_beam test_beam.cpp)
 target_link_libraries(test_beam PRIVATE swarm)
 add_test(NAME test_beam COMMAND test_beam)
 
+# Merge
+add_executable(test_merge test_merge.cpp)
+target_link_libraries(test_merge PRIVATE swarm)
+add_test(NAME test_merge COMMAND test_merge)

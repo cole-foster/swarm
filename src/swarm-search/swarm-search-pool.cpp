@@ -39,6 +39,8 @@ ThreadPool::ThreadPool(const SwarmSearch* searcher, size_t num_threads_per_team,
   team_list_.resize(num_teams_);
   // team_query_id_ already an array
   team_beam_.resize(num_teams_);
+  team_search_beams_.resize(num_teams_);
+  team_merge_workspace_.resize(num_teams_);
   // team_tally_ already an array
   // team_tally_top_ already an array
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
@@ -63,12 +65,21 @@ ThreadPool::ThreadPool(const SwarmSearch* searcher, size_t num_threads_per_team,
   for (auto& v : thread_info_) {
     v.num_threads_per_team_ = num_threads_per_team_;
   }
+  for (size_t team_id = 0; team_id < num_teams_; ++team_id) {
+    SearchBeamViews& beams = team_search_beams_[team_id];
+    beams.reserve(num_threads_per_team_);
+    for (size_t worker = 0; worker < num_threads_per_team_; ++worker) {
+      beams.push_back(&thread_info_[team_id * num_threads_per_team_ + worker].search_beam_);
+    }
+  }
   threads_.resize(num_threads_);
 }
 
 ThreadPool::~ThreadPool() {
   // delete the thread vars
   threads_.clear();
+  team_search_beams_.clear();
+  team_merge_workspace_.clear();
   thread_info_.clear();  // destructor destroys visited lists
 
   // delete per-team vars

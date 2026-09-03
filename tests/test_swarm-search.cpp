@@ -205,6 +205,63 @@ TEST_CASE("SwarmSearch queue variants preserve single-worker search results") {
   searcher.kill_threads();
 }
 
+TEST_CASE("SwarmSearch merge variants return sorted unique results") {
+  constexpr size_t n = 32;
+  constexpr size_t dimension = 1;
+  constexpr size_t degree = n - 1;
+  constexpr size_t stride = degree + 1;
+
+  std::vector<data_t> data(n);
+  std::vector<index_t> graph_data(n * stride);
+  for (index_t i = 0; i < n; ++i) {
+    data[i] = static_cast<data_t>(i);
+    graph_data[i * stride] = degree;
+    size_t position = i * stride + 1;
+    for (index_t neighbor = 0; neighbor < n; ++neighbor) {
+      if (neighbor != i) graph_data[position++] = neighbor;
+    }
+  }
+
+  Dataset dataset(data.data(), n, dimension, DistanceType::L2);
+  Graph graph(graph_data.data(), n, degree);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.SP_.beam_queue_type = BeamQueueType::Search;
+  searcher.SP_.k = 4;
+  searcher.SP_.k_top = 4;
+  searcher.SP_.beam_width = 10;
+  searcher.SP_.max_beam_width = 10;
+  for (size_t worker = 0; worker < 4; ++worker) {
+    searcher.set_start_nodes(worker, {static_cast<index_t>(worker)});
+  }
+
+  const std::vector<index_t> query_ids = {2, 9, 17, 29};
+  std::vector<const data_t*> queries;
+  for (const index_t query_id : query_ids) queries.push_back(dataset.get_index_data_ptr(query_id));
+
+  searcher.spawn_threads(4, 1);
+  std::vector<double> latencies;
+  for (const BeamMergeType type : {BeamMergeType::Locked, BeamMergeType::Leader,
+                                   BeamMergeType::Sort, BeamMergeType::KWay}) {
+    searcher.SP_.beam_merge_type = type;
+    std::vector<std::vector<pair_t>> results;
+    searcher.search(queries, results, latencies);
+    REQUIRE(results.size() == queries.size());
+    CHECK(latencies.size() == queries.size());
+    for (const auto& query_results : results) {
+      REQUIRE(query_results.size() == searcher.SP_.k);
+      CHECK(std::is_sorted(query_results.begin(), query_results.end()));
+      std::unordered_set<index_t> ids;
+      for (const pair_t& result : query_results) CHECK(ids.insert(result.second).second);
+    }
+  }
+
+  searcher.SP_.beam_queue_type = BeamQueueType::Cursor;
+  searcher.SP_.beam_merge_type = BeamMergeType::Leader;
+  std::vector<std::vector<pair_t>> results;
+  CHECK_THROWS_AS(searcher.search(queries, results, latencies), std::invalid_argument);
+  searcher.kill_threads();
+}
+
 // TEST_CASE("SwarmSearchThreadPool construct/renew/destroy") {
 //   const size_t N = 8, dim = 2;
 //   std::vector<data_t> data;

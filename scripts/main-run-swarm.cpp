@@ -97,7 +97,8 @@ int main(int argc, char** argv) {
   size_t start_beam_width = 32;
   app.add_option("-b", start_beam_width, "starting beam_width, Use for tuning to target recall");
   std::vector<size_t> vec_beam_width = {};
-  app.add_option("--vec_b", vec_beam_width, "beam width to test. Non-empty avoids optimization.");
+  app.add_option("--vec_b", vec_beam_width,
+                 "one beam width per (-m, -t) configuration; non-empty avoids optimization");
 
   /* termination options, neglecting two-stage for now */
   std::vector<size_t> vec_max_tally = {0};
@@ -105,13 +106,37 @@ int main(int argc, char** argv) {
   std::string beam_queue_name = "baseline";
   app.add_option("--beam-queue", beam_queue_name,
                  "beam queue: baseline, cursor, search, or batch");
+  std::string beam_merge_name = "locked";
+  app.add_option("--beam-merge", beam_merge_name,
+                 "worker-beam merge: locked, leader, sort, or kway");
   CLI11_PARSE(app, argc, argv);
 
   BeamQueueType beam_queue_type;
+  BeamMergeType beam_merge_type;
   try {
     beam_queue_type = beam_queue_type_from_string(beam_queue_name);
+    beam_merge_type = beam_merge_type_from_string(beam_merge_name);
   } catch (const std::invalid_argument& error) {
     fprintf(stderr, "%s\n", error.what());
+    return 2;
+  }
+  if (beam_merge_type != BeamMergeType::Locked && beam_queue_type != BeamQueueType::Search) {
+    fprintf(stderr, "beam merges leader, sort, and kway require --beam-queue search\n");
+    return 2;
+  }
+  if (vec_num_threads_per_team.size() != vec_num_teams.size()) {
+    fprintf(stderr, "--num_threads and --num_teams must have the same number of values\n");
+    return 2;
+  }
+  if (vec_max_tally.size() != 1 &&
+      vec_max_tally.size() != vec_num_threads_per_team.size()) {
+    fprintf(stderr, "-M must have either one value or one value per thread configuration\n");
+    return 2;
+  }
+  if (!vec_beam_width.empty() &&
+      (vec_beam_width.size() != vec_num_threads_per_team.size() ||
+       vec_beam_width.size() != vec_num_teams.size())) {
+    fprintf(stderr, "--vec_b must have one value for each (--num_threads, --num_teams) configuration\n");
     return 2;
   }
 
@@ -154,6 +179,7 @@ int main(int argc, char** argv) {
   engine.k = k;
   engine.SP->k = k;
   engine.SP->beam_queue_type = beam_queue_type;
+  engine.SP->beam_merge_type = beam_merge_type;
   engine.SP->beam_width = start_beam_width;     // init, varied by vec or optimization
 
   // MARK: EVAL
@@ -201,12 +227,14 @@ int main(int argc, char** argv) {
   printf("Type Starts: %d\n", engine.SP->type_starts);
   printf("Type List: %d\n", engine.SP->type_list);
   printf("Beam Queue: %s\n", to_string(beam_queue_type));
+  printf("Beam Merge: %s\n", to_string(beam_merge_type));
   fflush(stdout);
 
   /* Prepare one results file for all target recall values. */
   std::string graph_path_name = helper::filename_stem(graph_path);
-  const std::string method_with_queue = method_name + "-" + to_string(beam_queue_type);
-  helper::Results results(dataset_name, k, 0.0, graph_path_name, method_with_queue,
+  const std::string method_with_config = method_name + "-" + to_string(beam_queue_type) +
+                                         "-" + to_string(beam_merge_type);
+  helper::Results results(dataset_name, k, 0.0, graph_path_name, method_with_config,
                           "", true);
   auto header_str = results.init_results_file(out_directory);
   printf("%s\n", header_str.c_str());
@@ -216,7 +244,7 @@ int main(int argc, char** argv) {
     printf("Target Recall: %.4f\n", target_recall);
     results.target_recall = target_recall;
     size_t beam_width = start_beam_width;
-    size_t num_iters = std::min(vec_max_tally.size(), std::min(vec_num_threads_per_team.size(), vec_num_teams.size()));
+    const size_t num_iters = vec_num_threads_per_team.size();
     for (size_t ii = 0; ii < num_iters; ii++) {
       engine.num_threads_per_team = vec_num_threads_per_team[ii];
       engine.num_teams = vec_num_teams[ii];
@@ -224,7 +252,7 @@ int main(int argc, char** argv) {
       searcher.spawn_threads(engine.num_threads_per_team, engine.num_teams); 
 
       /* set termination condition */
-      engine.SP->max_tally = vec_max_tally[ii];
+      engine.SP->max_tally = vec_max_tally.size() == 1 ? vec_max_tally[0] : vec_max_tally[ii];
 
       /* optimization process */
       if (vec_beam_width.size() == 0) {
@@ -246,7 +274,7 @@ int main(int argc, char** argv) {
         results.ave_hops = engine.ave_hops;
 
         // making unique search identifier
-        std::string search_params_id = method_with_queue
+        std::string search_params_id = method_with_config
                     + "-w-" + std::to_string(engine.num_threads_per_team) 
                     + "-t-" + std::to_string(engine.num_teams)
                     + "-b-" + std::to_string(engine.SP->beam_width)
@@ -259,39 +287,32 @@ int main(int argc, char** argv) {
       /* just running for the beam widths */
       } else {
 
-        /* run a few test runs */
-        size_t beam_width = vec_beam_width[0];
-        for (int ii = 0; ii < 3; ii++) {
+        // Each fixed beam width corresponds to the current (threads, teams)
+        // configuration and bypasses recall optimization entirely.
+        beam_width = vec_beam_width[ii];
+        for (int warmup = 0; warmup < 3; ++warmup) {
           eval_recall(beam_width);
         }
+        eval_recall(beam_width);
 
-        /* run for all beam width values */
-        for (size_t beam_width : vec_beam_width) {
-          eval_recall(beam_width);
+        // copying to results struct
+        results.latencies = engine.vec_latencies;
+        results.compute_latency_percentiles();
+        results.ave_recall = engine.ave_recall;
+        results.throughput = engine.throughput;
+        results.ave_distances = engine.ave_distances;
+        results.ave_hops = engine.ave_hops;
 
-          // copying to results struct
-          results.latencies = engine.vec_latencies;
-          results.compute_latency_percentiles();
-          results.ave_recall = engine.ave_recall;
-          results.throughput = engine.throughput;
-          results.ave_distances = engine.ave_distances;
-          results.ave_hops = engine.ave_hops;
-
-          // making unique search identifier
-          std::string search_params_id = method_with_queue
-                      + "-w-" + std::to_string(engine.num_threads_per_team) 
-                      + "-t-" + std::to_string(engine.num_teams)
-                      + "-b-" + std::to_string(engine.SP->beam_width)
-                      + "-B-" + std::to_string(engine.SP->max_beam_width)
-                      + "-M-" + std::to_string(engine.SP->max_tally);
-          auto row_str = results.save_results_row(search_params_id);
-          printf("%s\n", row_str.c_str());
-          fflush(stdout);
-
-          if (engine.ave_recall > target_recall) {
-            break;
-          }
-        }
+        // making unique search identifier
+        std::string search_params_id = method_with_config
+                    + "-w-" + std::to_string(engine.num_threads_per_team)
+                    + "-t-" + std::to_string(engine.num_teams)
+                    + "-b-" + std::to_string(engine.SP->beam_width)
+                    + "-B-" + std::to_string(engine.SP->max_beam_width)
+                    + "-M-" + std::to_string(engine.SP->max_tally);
+        auto row_str = results.save_results_row(search_params_id);
+        printf("%s\n", row_str.c_str());
+        fflush(stdout);
       }
       searcher.kill_threads();
     }
