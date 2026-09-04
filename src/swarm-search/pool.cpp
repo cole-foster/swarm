@@ -17,9 +17,7 @@ namespace swarm {
 
 ThreadContext::ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool,
                                        size_t thread_id, size_t team_id)
-    : searcher_(searcher), thread_pool_(thread_pool), thread_id_(thread_id), team_id_(team_id) {
-  // visited_list_ = new TagArray(searcher->get_dataset_size());
-}
+    : searcher_(searcher), thread_pool_(thread_pool), thread_id_(thread_id), team_id_(team_id) {}
 
 // MARK: POOL
 
@@ -73,7 +71,7 @@ ThreadPool::~ThreadPool() {
   threads_.clear();
   team_search_beams_.clear();
   team_merge_workspace_.clear();
-  thread_info_.clear();  // destructor destroys visited lists
+  thread_info_.clear();
 
   // delete per-team vars
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
@@ -85,16 +83,6 @@ ThreadPool::~ThreadPool() {
   // team_query_id_
   searcher_ = nullptr;
   // team_tally_
-}
-
-// renew the lists to ensure no reset during batch query
-void ThreadPool::renew() {
-  for (size_t team_id = 0; team_id < num_teams_; team_id++) {
-    team_list_[team_id]->renew();
-  }
-  for (size_t thread_id = 0; thread_id < num_threads_; thread_id++) {
-    thread_info_[thread_id].visited_list_->renew();
-  }
 }
 
 void ThreadPool::search(const std::vector<const data_t*>& queries, worker_fn_t worker_fn,

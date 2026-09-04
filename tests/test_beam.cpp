@@ -1,4 +1,4 @@
-// Unit tests for Beam (vector-backed ordered beam)
+// Unit tests for SearchBeam (vector-backed ordered beam)
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 
 #include <swarm/common.hpp>
@@ -7,8 +7,8 @@
 
 using namespace swarm;
 
-TEST_CASE("Beam preserves ascending order, uniqueness and max-size eviction") {
-  Beam b(3);
+TEST_CASE("SearchBeam preserves ascending order and max-size eviction") {
+  SearchBeam b(3);
 
   CHECK(b.empty());
 
@@ -30,9 +30,6 @@ TEST_CASE("Beam preserves ascending order, uniqueness and max-size eviction") {
   CHECK(c1->id == static_cast<index_t>(12));
   CHECK(c2->id == static_cast<index_t>(10));
 
-  // Duplicate id should be rejected
-  CHECK(b.insert(12, 1.0f) == false);
-
   // Insert a better candidate that should evict the worst (5.0)
   CHECK(b.insert(13, 4.0f) == true);
   CHECK(b.size() == 3);
@@ -45,8 +42,8 @@ TEST_CASE("Beam preserves ascending order, uniqueness and max-size eviction") {
   CHECK(b.at(10) == nullptr);
 }
 
-TEST_CASE("Beam mark and get_next_pos behavior") {
-  Beam b(4);
+TEST_CASE("SearchBeam mark and get_next behavior") {
+  SearchBeam b(4);
   b.insert(1, 1.0f);
   b.insert(2, 2.0f);
   b.insert(3, 3.0f);

@@ -40,9 +40,8 @@ void SwarmSearch::search(const std::vector<const data_t*>& queries, std::vector<
   return;
 }
 
-template <typename BeamType>
-void SwarmSearch::swarm_init_beam_impl_(const data_t* query, const std::vector<index_t>& start_nodes,
-                                        BeamType& beam) const {
+void SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
+                                   SearchBeam& beam) const {
   beam.clear();
   beam.resize(SP_.k_top);
 
@@ -62,8 +61,8 @@ void SwarmSearch::swarm_init_beam_impl_(const data_t* query, const std::vector<i
 #endif
 }
 
-template <typename BeamType>
-void SwarmSearch::swarm_search_visited_impl_(const data_t* query, BeamType& beam, ThreadContext& ctx) const {
+void SwarmSearch::swarm_search_visited_(const data_t* query, SearchBeam& beam,
+                                        ThreadContext& ctx) const {
   const size_t team_id = ctx.team_id_;
   AtomicVisitedBitset& team_list = *ctx.thread_pool_->team_list_[team_id];
   std::atomic<int>& team_tally = ctx.thread_pool_->team_tally_[team_id];
@@ -145,8 +144,8 @@ void* thread_main(void* arg) {
   while (q < pool.num_queries_) {
 
     const data_t* query = (*pool.queries_)[q];
-    searcher.swarm_init_beam_impl_(query, start_nodes, ctx.search_beam_);
-    searcher.swarm_search_visited_impl_(query, ctx.search_beam_, ctx);
+    searcher.swarm_init_beam_(query, start_nodes, ctx.search_beam_);
+    searcher.swarm_search_visited_(query, ctx.search_beam_, ctx);
     pthread_barrier_wait(barrier);
 
     // team leader saves result and increments thread

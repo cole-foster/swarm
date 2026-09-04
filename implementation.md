@@ -28,7 +28,9 @@ Queue alternatives evaluated were:
 - `SearchBeam`, which combines cursor-based expansion, removal of the redundant duplicate scan, and persistent per-worker allocation.
 - A batch queue that collected all neighbors from an expansion and merged them into the beam together.
 
-The persistent `SearchBeam` variant performed best and is used unconditionally by normal swarm search.
+The persistent `SearchBeam` variant performed best and is used unconditionally
+by normal swarm search. The independent OpenMP beam-search path uses the same
+queue implementation and keeps one reusable `SearchBeam` per worker.
 
 ## Graph traversal
 
@@ -55,7 +57,24 @@ Merge alternatives evaluated were:
 
 For each search batch, pthread workers are launched and teams obtain query IDs from a global atomic counter. Within a team, worker zero acts as the leader: it resets per-query state, records the start time, performs the final merge, stores the result and latency, and assigns the next query. Team barriers separate initialization, traversal, merge, and query reassignment. Different teams process different queries concurrently.
 
-The implementation does not currently perform explicit NUMA-aware allocation. Graph and vector data are shared read-only, while team state may be accessed across NUMA nodes depending on thread placement.
+The implementation does not currently perform explicit NUMA-aware allocation. Memory placement is inherited from the operating system's first-touch policy; the consequences and possible improvements are described below.
+
+## NUMA placement
+
+NUMA placement has a large effect on throughput. On a dual-socket Intel Xeon Platinum 8268 system, with CPUs 0--23 on NUMA node 0 and CPUs 24--47 on NUMA node 1, a fixed `workers_per_team=1`, `num_teams=48`, `beam_width=305` test improved from approximately 12.6--12.7k QPS to approximately 19k QPS when run with `numactl --interleave=all`. Recall, beam width, distance computations, and graph hops remained effectively unchanged, indicating that the difference came from memory placement and available memory bandwidth rather than from the search algorithm or queue/merge policies.
+
+The likely cause is Linux first-touch allocation. The dataset, graph, and per-team visited bitsets can be initialized or first cleared by a launcher thread before the search workers run. Their pages may therefore be concentrated on one socket even though workers execute on both sockets. Swarm search generates substantial memory traffic: for a 10-million-node graph, each atomic visited bitset is about 1.25 MB and is cleared once per query, in addition to random graph accesses and vector reads for distance computations. Interleaving spreads these pages across both NUMA nodes and lets the workload use both memory controllers, reducing remote-access contention and slow-team stragglers.
+
+For reproducible dual-socket benchmarking, `numactl --interleave=all` is a useful baseline and the NUMA policy, CPU topology, and thread placement should be recorded with results. Worker IDs are currently assigned to consecutive CPU IDs, so team boundaries should also be checked against socket boundaries; a team spanning sockets shares its atomic visited bitset across those sockets.
+
+A future NUMA-aware implementation could improve on whole-process interleaving by:
+
+- interleaving the shared, read-only graph and vector data across sockets;
+- allocating and first-touching each team's visited bitset on the team's socket when all of its workers are socket-local;
+- allocating each reusable worker queue on the worker that owns it;
+- assigning complete teams to one socket where practical, and deliberately interleaving shared team state when a team must span sockets.
+
+These policies should be compared against `--interleave=all`, since the best placement may depend on dataset size, workers per query, number of concurrent teams, and whether a team crosses a NUMA boundary.
 
 ## Distance computations
 

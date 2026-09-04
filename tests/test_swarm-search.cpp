@@ -28,41 +28,6 @@ static void make_tiny_data(size_t N, size_t dim, std::vector<data_t>& data, std:
   }
 }
 
-// TEST_CASE("SwarmSearchContext move semantics and lifetime") {
-//   const size_t N = 8, dim = 2;
-//   std::vector<data_t> data;
-//   std::vector<std::vector<index_t>> graph;
-//   size_t degree;
-//   make_tiny_data(N, dim, data, graph, degree);
-
-//   Dataset ds(data.data(), N, dim, DistanceType::L2);
-//   Graph gr(N, degree);
-//   for (size_t i = 0; i < N; i++) {
-//     gr.set_neighbors(i, graph[i]);
-//   }
-
-//   // Fake team-shared objects
-//   AtomicVisitedBitset shared(N);
-//   pthread_mutex_t mtx;
-//   pthread_mutex_init(&mtx, nullptr);
-//   pthread_barrier_t bar;
-//   pthread_barrier_init(&bar, nullptr, 1);
-//   std::atomic<uint> qid{0};
-//   std::priority_queue<pair_t> pq;
-
-//   SwarmSearch search(&ds, &gr);
-//   SwarmSearchThreadPool pool(&search, /*threads_per_team*/ 1, /*teams*/ 1);
-
-//   SwarmSearchContext a(&search, &pool, /*tid*/ 0, /*team*/ 0);
-//   SwarmSearchContext b = std::move(a);
-//   // moved-from should be null; moved-to should have visited_list_
-//   CHECK(b.visited_list_ != nullptr);
-//   CHECK(a.visited_list_ == nullptr);
-
-//   pthread_barrier_destroy(&bar);
-//   pthread_mutex_destroy(&mtx);
-// }
-
 TEST_CASE("OpenMP beam search reuses one visited list per configured team") {
   constexpr size_t n = 40;
   constexpr size_t dimension = 1;
@@ -118,7 +83,14 @@ TEST_CASE("OpenMP beam search reuses one visited list per configured team") {
   CHECK(latencies.size() == queries.size());
   for (size_t q = 0; q < query_ids.size(); q++) {
     REQUIRE(parallel_results[q].size() == searcher.SP_.k);
-    CHECK(parallel_results[q][0].second == query_ids[q]);
+    std::vector<pair_t> expected;
+    expected.reserve(n);
+    for (index_t node = 0; node < n; ++node) {
+      expected.emplace_back(dataset.compute_distance(query_ids[q], node), node);
+    }
+    std::sort(expected.begin(), expected.end());
+    expected.resize(searcher.SP_.k);
+    CHECK(parallel_results[q] == expected);
   }
 
   // A second batch exercises TagArray reuse rather than allocation in search.
@@ -187,26 +159,6 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
   }
   searcher.kill_threads();
 }
-
-// TEST_CASE("SwarmSearchThreadPool construct/renew/destroy") {
-//   const size_t N = 8, dim = 2;
-//   std::vector<data_t> data;
-//   std::vector<std::vector<index_t>> graph;
-//   size_t degree;
-//   make_tiny_data(N, dim, data, graph, degree);
-
-//   Dataset ds(data.data(), N, dim, DistanceType::L2);
-//   Graph gr(N, degree);
-//   for (size_t i = 0; i < N; i++) {
-//     gr.set_neighbors(i, graph[i]);
-//   }
-
-//   SwarmSearch search(&ds, &gr);
-//   {
-//     SwarmSearchThreadPool pool(&search, /*threads_per_team*/ 1, /*teams*/ 1);
-//     pool.renew();
-//   }
-// }
 
 // TEST_CASE("SwarmSearch test threads spawn/kill") {
 //   const size_t N = 8, dim = 2;

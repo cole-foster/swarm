@@ -9,12 +9,10 @@
 ///
 
 #include <swarm/common.hpp>
-#include <swarm/queue.hpp>
 
 #include <cstddef>
 #include <filesystem>
 #include <string>
-#include <queue>
 #include <vector>
 
 
@@ -30,67 +28,6 @@ inline bool file_exists(const std::string& str) {
 inline std::string get_filename(const std::string& str) {
   std::filesystem::path p(str);
   return p.filename().string();
-}
-
-// helper functions
-inline void queue_to_vec(std::priority_queue<pair_t>& queue, std::vector<pair_t>& vec) {
-  int sz = (int)queue.size();
-  vec.resize(sz);
-  int it = sz - 1;
-  while (!queue.empty()) {
-    vec[it] = queue.top();
-    queue.pop();
-    it--;
-  }
-  return;
-}
-inline void queue_to_vec(UniquePriorityQueue& queue, std::vector<pair_t>& vec) {
-  int sz = (int)queue.size();
-  vec.resize(sz);
-  int it = sz - 1;
-  while (!queue.empty()) {
-    vec[it] = queue.top();
-    queue.pop();
-    it--;
-  }
-  return;
-}
-
-// merge two queues (child into parent)
-inline void merge_queues(std::priority_queue<pair_t>& parent, std::priority_queue<pair_t>& child, size_t max_size) {
-  while (child.size() > 0){
-    if (parent.size() < max_size || child.top().first < parent.top().first) {
-      parent.push(child.top());
-      if (parent.size() > max_size) parent.pop();
-    }
-    child.pop();
-  }
-  return;
-}
-
-// merge two queues (child into parent)
-inline void merge_queues(UniquePriorityQueue& parent, std::priority_queue<pair_t>& child, size_t max_size) {
-  while (child.size() > 0){
-    if (parent.size() < max_size || child.top().first < parent.top().first) {
-      parent.push(child.top());
-      if (parent.size() > max_size) parent.pop();
-    }
-    child.pop();
-  }
-  return;
-}
-
-inline void merge_queues(UniquePriorityQueue& parent, const Beam& child, size_t max_size) {
-  for (size_t i = 0; i < child.size(); i++) {
-    const Candidate& cand = *child.at(i);
-
-    // insert
-    if (parent.size() < max_size || cand.dist < parent.top().first) {
-      parent.emplace(cand.dist, cand.id);
-      if (parent.size() > max_size) parent.pop();
-    }
-  }
-  return;
 }
 
 // functions for loading datasets/queries

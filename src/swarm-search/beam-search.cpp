@@ -28,6 +28,7 @@ void SwarmSearch::spawn_beam_threads(size_t num_teams) {
   kill_beam_threads();
   num_beam_teams_ = num_teams;
   beam_visited_lists_.resize(num_beam_teams_);
+  beam_search_queues_.resize(num_beam_teams_);
 
   // Disable dynamic team sizing so the OpenMP thread id always indexes a
   // prepared TagArray. OMP_PLACES/OMP_PROC_BIND may be used for affinity.
@@ -36,18 +37,21 @@ void SwarmSearch::spawn_beam_threads(size_t num_teams) {
   {
     const size_t team_id = static_cast<size_t>(omp_get_thread_num());
     beam_visited_lists_[team_id] = std::make_unique<TagArray>(dataset_size_);
+    beam_search_queues_[team_id] = std::make_unique<SearchBeam>(
+        std::max<size_t>(1, std::max(SP_.k, SP_.beam_width)));
   }
 
-  for (const auto& visited_list : beam_visited_lists_) {
-    if (!visited_list) {
+  for (size_t team_id = 0; team_id < num_beam_teams_; ++team_id) {
+    if (!beam_visited_lists_[team_id] || !beam_search_queues_[team_id]) {
       kill_beam_threads();
-      throw std::runtime_error("OpenMP did not initialize every beam-search team");
+      throw std::runtime_error("OpenMP did not initialize every beam-search worker");
     }
   }
 }
 
 void SwarmSearch::kill_beam_threads() {
   beam_visited_lists_.clear();
+  beam_search_queues_.clear();
   num_beam_teams_ = 0;
 }
 
@@ -56,7 +60,8 @@ void SwarmSearch::kill_beam_threads() {
 /* Public beam search function: one independent query per OpenMP team. */
 void SwarmSearch::search_beam(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                               std::vector<double>& latencies) {
-  if (num_beam_teams_ == 0 || beam_visited_lists_.size() != num_beam_teams_) {
+  if (num_beam_teams_ == 0 || beam_visited_lists_.size() != num_beam_teams_ ||
+      beam_search_queues_.size() != num_beam_teams_) {
     throw std::runtime_error("ERROR: Beam search threads not initialized");
   }
 
@@ -73,14 +78,17 @@ void SwarmSearch::search_beam(const std::vector<const data_t*>& queries, std::ve
     auto tStart = std::chrono::high_resolution_clock::now();
     const size_t team_id = static_cast<size_t>(omp_get_thread_num());
     TagArray& visited_list = *beam_visited_lists_[team_id];
+    SearchBeam& candidates = *beam_search_queues_[team_id];
     size_t local_distances = 0;
     size_t local_hops = 0;
 
     // init the beam
-    Beam candidates = beam_init_beam_(queries[q], start_nodes, visited_list, local_distances, local_hops);
+    beam_init_beam_(queries[q], start_nodes, candidates, visited_list,
+                    local_distances, local_hops);
 
     // perform the beam search
-    candidates = internal_beam_search(queries[q], candidates, visited_list, local_distances, local_hops);
+    internal_beam_search(queries[q], candidates, visited_list,
+                         local_distances, local_hops);
 
     // save the result
     results[q] = candidates.get_pair_vec();
@@ -102,10 +110,12 @@ void SwarmSearch::search_beam(const std::vector<const data_t*>& queries, std::ve
 
 // MARK: INIT
 /* Initialize a conventional beam without shared/atomic swarm state. */
-Beam SwarmSearch::beam_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
-                                  TagArray& visited_list, size_t& local_distances, size_t& local_hops) const {
+void SwarmSearch::beam_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
+                                  SearchBeam& beam, TagArray& visited_list,
+                                  size_t& local_distances, size_t& local_hops) const {
   visited_list.reset();
-  Beam beam(std::max<size_t>(1, std::max(SP_.k, SP_.beam_width)));
+  beam.clear();
+  beam.resize(std::max<size_t>(1, std::max(SP_.k, SP_.beam_width)));
 
   for (const index_t start_node : start_nodes) {
     if (!visited_list.insert(start_node)) continue;
@@ -113,7 +123,6 @@ Beam SwarmSearch::beam_init_beam_(const data_t* query, const std::vector<index_t
     local_distances++;
   }
   if (!start_nodes.empty()) local_hops++;
-  return beam;
 }
 
 // MARK: VISITED
@@ -123,10 +132,10 @@ Beam SwarmSearch::beam_init_beam_(const data_t* query, const std::vector<index_t
  * @param query
  * @param beam
  * @param visited_list
- * @return Beam
  */
-Beam SwarmSearch::internal_beam_search(const data_t* query, Beam& beam, TagArray& visited_list,
-                                       size_t& local_distances, size_t& local_hops) const {
+void SwarmSearch::internal_beam_search(const data_t* query, SearchBeam& beam,
+                                       TagArray& visited_list, size_t& local_distances,
+                                       size_t& local_hops) const {
   /* re-init the beam list */
   beam.resize(std::max(SP_.k, SP_.beam_width));
   beam.reset_marks();
@@ -164,7 +173,6 @@ Beam SwarmSearch::internal_beam_search(const data_t* query, Beam& beam, TagArray
   }
 
   beam.resize(SP_.k);
-  return beam;
 }
 
 };  // namespace swarm

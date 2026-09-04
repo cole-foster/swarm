@@ -12,7 +12,6 @@
 
 #include <atomic>
 #include <memory>
-#include <queue>
 #include <swarm/common.hpp>
 #include <swarm/dataset.hpp>
 #include <swarm/graph.hpp>
@@ -37,47 +36,15 @@ struct ThreadContext {
   size_t thread_id_{0};
   size_t team_id_{0};
   size_t num_threads_per_team_{1};
-  TagArray* visited_list_{nullptr};  // owning
   SearchBeam search_beam_{};
 
   ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool, size_t thread_id, size_t team_id);
 
-  // Delete to prevent copying the visited list, but the constructors need to be moveable, for vector reserve()
+  // Contexts are non-copyable, but movable so the context vector can reserve storage.
   ThreadContext(const ThreadContext&) = delete;
   ThreadContext& operator=(const ThreadContext&) = delete;
-  ThreadContext(ThreadContext&& other) noexcept
-      : searcher_(other.searcher_),
-        thread_pool_(other.thread_pool_),
-        thread_id_(other.thread_id_),
-        team_id_(other.team_id_),
-        visited_list_(other.visited_list_),
-        search_beam_(std::move(other.search_beam_)) {
-    other.searcher_ = nullptr;
-    other.thread_pool_ = nullptr;
-    other.thread_id_ = 0;
-    other.team_id_ = 0;
-    other.visited_list_ = nullptr;
-  }
-  ThreadContext& operator=(ThreadContext&& other) noexcept {
-    if (this != &other) {
-      if (visited_list_) delete visited_list_;
-      searcher_ = other.searcher_;
-      thread_pool_ = other.thread_pool_;
-      thread_id_ = other.thread_id_;
-      team_id_ = other.team_id_;
-      visited_list_ = other.visited_list_;
-      search_beam_ = std::move(other.search_beam_);
-      other.searcher_ = nullptr;
-      other.thread_pool_ = nullptr;
-      other.thread_id_ = 0;
-      other.team_id_ = 0;
-      other.visited_list_ = nullptr;
-    }
-    return *this;
-  }
-  ~ThreadContext() {
-    if (visited_list_) delete visited_list_;
-  }
+  ThreadContext(ThreadContext&&) noexcept = default;
+  ThreadContext& operator=(ThreadContext&&) noexcept = default;
 
   // some stats
 #ifdef _RECORD_THREAD_STATS
@@ -101,7 +68,6 @@ struct ThreadPool {
   ThreadPool() = delete;
   ThreadPool(const SwarmSearch* searcher, size_t num_threads_per_team, size_t num_teams);
   ~ThreadPool();
-  void renew();
 
   // worker function signature for pthread entry points
   using worker_fn_t = void* (*)(void*);
@@ -183,19 +149,18 @@ class SwarmSearch {
   // PRIVATE --> INTERNAL SEARCH FUNCS
 
   /* init the beam with the given start nodes */
-  Beam beam_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
-                       TagArray& visited_list, size_t& local_distances, size_t& local_hops) const;
-  template <typename BeamType>
-  void swarm_init_beam_impl_(const data_t* query, const std::vector<index_t>& start_nodes,
-                             BeamType& beam) const;
+  void beam_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
+                       SearchBeam& beam, TagArray& visited_list,
+                       size_t& local_distances, size_t& local_hops) const;
+  void swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
+                        SearchBeam& beam) const;
   bool check_termination_(size_t beam_position) const;
   bool check_termination_(size_t beam_position, std::atomic<int>& tally, bool& flag_tallied) const;
 
   /* bottom layer search functions, 0: visited, 1: beam, 2: explored, 3: independent */
-  Beam internal_beam_search(const data_t* query, Beam& beam, TagArray& visited_list,
+  void internal_beam_search(const data_t* query, SearchBeam& beam, TagArray& visited_list,
                             size_t& local_distances, size_t& local_hops) const;
-  template <typename BeamType>
-  void swarm_search_visited_impl_(const data_t* query, BeamType& beam, ThreadContext& ctx) const;
+  void swarm_search_visited_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const;
 
 
   SwarmSearchParams SP_;
@@ -286,6 +251,7 @@ class SwarmSearch {
   // OpenMP beam search state, independent of the swarm pthread pool.
   size_t num_beam_teams_{0};
   std::vector<std::unique_ptr<TagArray>> beam_visited_lists_{};
+  std::vector<std::unique_ptr<SearchBeam>> beam_search_queues_{};
 
 };  // class SwarmSearch
 

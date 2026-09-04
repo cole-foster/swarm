@@ -139,8 +139,8 @@ int main(int argc, char** argv) {
   engine.SP->beam_width = start_beam_width;     // init, varied by vec or optimization
   engine.num_teams = num_teams;
 
-  // Allocate and first-touch one visited list per OpenMP query team before
-  // entering any timed search region.
+  // Allocate and first-touch one visited list and queue per OpenMP query team
+  // before entering any timed search region.
   searcher.spawn_beam_threads(num_teams);
 
   // MARK: EVAL

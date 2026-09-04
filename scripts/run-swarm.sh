@@ -8,10 +8,10 @@ trap 'status=$?; printf "run-parlay.sh failed at line %s (exit status %s)\n" "$L
 # paths
 DATA_DIR="/users/cfoste18/data/cfoste18/datasets/"
 GRAPH_DIR="/users/cfoste18/data/cfoste18/swarm/graphs/"
-RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/9-3/"
+RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/testing!/"
 LOG_DIR="/users/cfoste18/data/cfoste18/swarm/logs/"
 
-SCRIPT_DIR="/users/cfoste18/data/cfoste18/swarm/swarm/build/scripts"
+SCRIPT_DIR="/users/cfoste18/data/cfoste18/swarm/swarm/build/scripts/"
 EXECUTABLE="./run_swarm"
 
 usage() {
@@ -33,10 +33,14 @@ K="${2:-10}"
 GRAPH_NAME="VAMANA"
 
 RECALL_VEC=(0.99) #0.5 0.6 0.7 0.8 0.85 0.90 0.925 0.95 0.96 0.97 0.98 0.99 0.9925 0.995)
+# WORKERS_VEC=(1)
+# TEAM_VEC=(48)
+# TALLY_VEC=(0)
+
 WORKERS_VEC=(1 2 3 4 6 8 12 16 24 48)
 TEAM_VEC=(48 24 16 12 8 6 4 3 2 1)
-TALLY_VEC=(0 0 0 0 0 0 0 0 0 0)
-# TALLY_VEC=(0 2 3 4 5 7 10 13 20 39) # 80% consensus
+# TALLY_VEC=(0 0 0 0 0 0 0 0 0 0)
+TALLY_VEC=(0 2 3 4 5 7 10 13 20 39) # 80% consensus
 START_BEAM_WIDTH=4
 NUM_THREADS=48
 
@@ -45,6 +49,7 @@ NUM_THREADS=48
 # Fixed widths bypass optimization; each target-recall label repeats the same
 # fixed configurations, so normally use a single RECALL_VEC value in this mode.
 BEAM_VEC=()
+BEAM_VEC=(305 130 81 55 38 26 17 12 8 4)
 
 # MARK: DATASET
 case "$DATASET_NAME" in
@@ -123,4 +128,5 @@ printf '__________ RUNNING SWARM SEARCH FOR %s __________\n' "$DATASET_NAME"
 printf '=========================================================\n'
 cd "$SCRIPT_DIR"
 
-"$EXECUTABLE" "${SEARCH_ARGS[@]}" 2>&1 | tee -a "$OUT"
+numactl --interleave=all \
+  "$EXECUTABLE" "${SEARCH_ARGS[@]}" 2>&1 | tee -a "$OUT"
