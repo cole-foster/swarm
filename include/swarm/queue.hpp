@@ -20,17 +20,10 @@ struct Candidate {
   float dist{MAX_FLOAT};
   bool flag{false};
 
-  Candidate() : id(INVALID_INDEX), dist(MAX_FLOAT), flag(true) {}
-
   Candidate(index_t id1, float dist1, bool flag1 = false) : id(id1), dist(dist1), flag(flag1) {};
 
-  // define operators for sorting/finding
+  // Sort by distance, breaking ties deterministically by node ID.
   inline bool operator<(const Candidate& x) const { return (dist < x.dist) || (dist == x.dist && id < x.id); }
-  inline bool operator>(const Candidate& x) const { return (dist > x.dist) || (dist == x.dist && id > x.id); }
-  inline bool operator<=(const Candidate& x) const { return (dist < x.dist) || (dist == x.dist && id <= x.id); }
-  inline bool operator>=(const Candidate& x) const { return (dist > x.dist) || (dist == x.dist && id >= x.id); }
-  inline bool operator==(const Candidate& x) const { return id == x.id; }
-  inline bool operator!=(const Candidate& x) const { return id != x.id; }
 };  // class Candidate
 
 ///@brief Sorted-vector beam with a cursor for the next unexpanded candidate.
@@ -75,27 +68,15 @@ class SearchBeam {
     return &queue_[pos];
   }
 
-  inline bool mark(size_t pos) {
-    if (pos >= queue_.size()) return false;
-    queue_[pos].flag = true;
-    return true;
-  }
-
-  inline size_t get_next() {
-    while (next_ < queue_.size() && queue_[next_].flag) ++next_;
-    return next_;
-  }
-
   inline size_t get_next_and_mark() {
-    const size_t position = get_next();
+    while (next_ < queue_.size() && queue_[next_].flag) ++next_;
+    const size_t position = next_;
     if (position < queue_.size()) {
       queue_[position].flag = true;
       ++next_;
     }
     return position;
   }
-
-  inline std::vector<Candidate> get_beam_vec() const { return queue_; }
 
   inline std::vector<pair_t> get_pair_vec() const {
     std::vector<pair_t> pairs;
@@ -114,7 +95,9 @@ class SearchBeam {
 
   inline void resize(size_t max_size) {
     max_size_ = max_size;
-    if (max_size_ < queue_.size()) queue_.resize(max_size_);
+    if (max_size_ < queue_.size()) {
+      queue_.erase(queue_.begin() + static_cast<std::ptrdiff_t>(max_size_), queue_.end());
+    }
     if (max_size_ > queue_.capacity()) queue_.reserve(max_size_);
     if (next_ > queue_.size()) next_ = queue_.size();
   }

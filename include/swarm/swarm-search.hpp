@@ -35,7 +35,6 @@ struct ThreadContext {
   // per-thread variables
   size_t thread_id_{0};
   size_t team_id_{0};
-  size_t num_threads_per_team_{1};
   SearchBeam search_beam_{};
 
   ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool, size_t thread_id, size_t team_id);
@@ -45,18 +44,6 @@ struct ThreadContext {
   ThreadContext& operator=(const ThreadContext&) = delete;
   ThreadContext(ThreadContext&&) noexcept = default;
   ThreadContext& operator=(ThreadContext&&) noexcept = default;
-
-  // some stats
-#ifdef _RECORD_THREAD_STATS
-  std::vector<size_t> thread_hops;
-  std::vector<size_t> thread_distances;
-  std::vector<std::chrono::time_point<std::chrono::steady_clock>> thread_time_start;
-  std::vector<std::chrono::time_point<std::chrono::steady_clock>> thread_time_init;
-  std::vector<std::chrono::time_point<std::chrono::steady_clock>> thread_time_search;
-  std::vector<std::chrono::time_point<std::chrono::steady_clock>> thread_time_update;
-  std::vector<std::chrono::time_point<std::chrono::steady_clock>> thread_time_barrier;
-  std::vector<std::chrono::time_point<std::chrono::steady_clock>> thread_time_finish;
-#endif
 
 };  // struct ThreadContext
 
@@ -117,16 +104,12 @@ struct SwarmSearchParams {
   /* initial beam params */
   size_t k_top {1};
 
-  /* search variations */
-  int type_list {0};    // 0: visited list, 1: explored list, 2: independent
-
 }; // struct SwarmSearchParams
 
 
 
 // MARK: SWARM SEARCH
 /// SwarmSearch
-/// NOTE: Only one instance may exist at a time (bad setup, .cpp static variables)
 class SwarmSearch {
  public:
   SwarmSearch() = delete;  // needs to have a dataset/graph defined
@@ -134,7 +117,6 @@ class SwarmSearch {
   ~SwarmSearch();
 
   // multithreading
-  void spawn_threads();
   void spawn_threads(size_t num_workers_per_team, size_t num_teams);
   void kill_threads();
   void spawn_beam_threads(size_t num_teams);
@@ -157,7 +139,7 @@ class SwarmSearch {
   bool check_termination_(size_t beam_position) const;
   bool check_termination_(size_t beam_position, std::atomic<int>& tally, bool& flag_tallied) const;
 
-  /* bottom layer search functions, 0: visited, 1: beam, 2: explored, 3: independent */
+  /* graph traversal */
   void internal_beam_search(const data_t* query, SearchBeam& beam, TagArray& visited_list,
                             size_t& local_distances, size_t& local_hops) const;
   void swarm_search_visited_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const;
@@ -178,59 +160,19 @@ class SwarmSearch {
     start_nodes_[id] = nodes;
     return;
   }
-  inline std::vector<std::vector<index_t>> get_start_nodes() const { return start_nodes_; }
   inline const std::vector<index_t>* get_start_nodes(size_t id) const { return &start_nodes_[id]; }
 
   // metrics
   mutable std::atomic<size_t> metrics_hops_{0};
   mutable std::atomic<size_t> metrics_distance_computations_{0};
-  mutable std::atomic<size_t> metrics_hops_top_{0};
-  mutable std::atomic<size_t> metrics_distance_computations_top_{0};
-  mutable std::vector<std::vector<size_t>> metrics_per_query_hops_{};
-  mutable std::vector<std::vector<size_t>> metrics_per_query_distances_{};
-  bool metrics_per_query{false};
-  inline void setup_per_query_dist(size_t num_queries, size_t num_workers) {
-    metrics_per_query = true;
-    metrics_per_query_hops_.clear();
-    metrics_per_query_hops_.resize(num_queries, std::vector<size_t>(num_workers, 0));
-    metrics_per_query_distances_.clear();
-    metrics_per_query_distances_.resize(num_queries, std::vector<size_t>(num_workers, 0));
-  }
-  void remove_no_query() { metrics_per_query = false; }
-
-  // metrics: per-thread stats
-  void process_metrics(size_t print_queries = 0);
-
-  // #ifdef _RECORD_REDUNDANCY
-  mutable std::unordered_set<index_t> metrics_list_explored_{};
-  mutable std::unordered_set<index_t> metrics_list_visited_{};
-  mutable std::atomic<size_t> metrics_explored_unique_{0};
-  mutable std::atomic<size_t> metrics_visited_unique_{0};
-  inline void metrics_reset_rundandancy() const {
-    metrics_list_explored_.clear();
-    metrics_list_visited_.clear();
-  }
-  inline void metrics_update_rundundancy() const {
-    metrics_explored_unique_ += metrics_list_explored_.size();
-    metrics_visited_unique_ += metrics_list_visited_.size();
-  }
 
  private:
   // dataset
   const Dataset* dataset_{nullptr};  // non-owning view, cannot change dataset
   const size_t dataset_size_{0};
 
-  inline float compute_distance_(index_t index1, index_t index2) const {
-    return dataset_->compute_distance(index1, index2);
-  }
-  inline float compute_distance_(index_t index1, const data_t* index2_ptr) const {
-    return dataset_->compute_distance(index1, index2_ptr);
-  }
   inline float compute_distance_(const data_t* index1_ptr, index_t index2) const {
     return dataset_->compute_distance(index1_ptr, index2);
-  }
-  inline float compute_distance_(const data_t* index1_ptr, const data_t* index2_ptr) const {
-    return dataset_->compute_distance(index1_ptr, index2_ptr);
   }
 
   /* graph */
@@ -243,9 +185,6 @@ class SwarmSearch {
   }
 
   // threads
-  size_t num_threads_per_team_{0};
-  size_t num_teams_{0};
-  size_t num_threads_ = 1;
   ThreadPool* thread_pool_{nullptr};
 
   // OpenMP beam search state, independent of the swarm pthread pool.

@@ -52,10 +52,6 @@ ThreadPool::ThreadPool(const SwarmSearch* searcher, size_t num_threads_per_team,
       thread_info_.emplace_back(searcher_, (this), thread_id, team_id);
     }
   }
-  /* tmp: adding threads per team */
-  for (auto& v : thread_info_) {
-    v.num_threads_per_team_ = num_threads_per_team_;
-  }
   for (size_t team_id = 0; team_id < num_teams_; ++team_id) {
     SearchBeamViews& beams = team_search_beams_[team_id];
     beams.reserve(num_threads_per_team_);
@@ -127,18 +123,11 @@ void ThreadPool::search(const std::vector<const data_t*>& queries, worker_fn_t w
 // spawn a set of threads, initializing for search
 void SwarmSearch::spawn_threads(size_t num_threads_per_team, size_t num_teams) {
   kill_threads();
-  num_threads_per_team_ = num_threads_per_team;
-  num_teams_ = num_teams;
-  num_threads_ = num_teams_ * num_threads_per_team_;
-  thread_pool_ = new ThreadPool((this), num_threads_per_team_, num_teams_);
-  return;
+  thread_pool_ = new ThreadPool(this, num_threads_per_team, num_teams);
 }
 
 // destroy the threads
 void SwarmSearch::kill_threads() {
-  num_threads_per_team_ = 0;
-  num_teams_ = 0;
-  num_threads_ = 0;
   if (thread_pool_) delete thread_pool_;
   thread_pool_ = nullptr;
 }

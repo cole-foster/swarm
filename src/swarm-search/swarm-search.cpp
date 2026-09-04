@@ -54,8 +54,6 @@ void SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_
   }
 
 #ifdef _RECORD_METRICS
-  metrics_distance_computations_top_.fetch_add(local_distances);
-  metrics_hops_top_.fetch_add(1);
   metrics_distance_computations_.fetch_add(local_distances);
   metrics_hops_.fetch_add(1);
 #endif
@@ -71,8 +69,9 @@ void SwarmSearch::swarm_search_visited_(const data_t* query, SearchBeam& beam,
   size_t local_hops = 0;
 
   beam.resize(std::max(SP_.k, std::max(SP_.max_beam_width, SP_.beam_width)));
-  const auto init_beam = beam.get_beam_vec();
-  for (const Candidate& candidate : init_beam) team_list.insert(candidate.id);
+  for (size_t position = 0; position < beam.size(); ++position) {
+    team_list.insert(beam.at(position)->id);
+  }
   beam.reset_marks();
 
   bool flag_tallied = false;

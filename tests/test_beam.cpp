@@ -42,24 +42,16 @@ TEST_CASE("SearchBeam preserves ascending order and max-size eviction") {
   CHECK(b.at(10) == nullptr);
 }
 
-TEST_CASE("SearchBeam mark and get_next behavior") {
+TEST_CASE("SearchBeam get_next_and_mark advances through the beam") {
   SearchBeam b(4);
   b.insert(1, 1.0f);
   b.insert(2, 2.0f);
   b.insert(3, 3.0f);
 
-  // initial next pos should be 0
-  CHECK(b.get_next() == 0);
-
-  // mark position 0 -> next should be 1
-  CHECK(b.mark(0) == true);
-  CHECK(b.get_next() == 1);
-
-  // mark remaining
-  CHECK(b.mark(1) == true);
-  CHECK(b.mark(2) == true);
-  // no unmarked entries -> should return size()
-  CHECK(b.get_next() == b.size());
+  CHECK(b.get_next_and_mark() == 0);
+  CHECK(b.get_next_and_mark() == 1);
+  CHECK(b.get_next_and_mark() == 2);
+  CHECK(b.get_next_and_mark() == b.size());
 
   // clear resets state
   b.clear();

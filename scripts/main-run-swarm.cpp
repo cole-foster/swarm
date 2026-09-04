@@ -203,7 +203,6 @@ int main(int argc, char** argv) {
 
   // MARK: RUN
   printf("Graph: %s\n", graph_path.c_str());
-  printf("Type List: %d\n", engine.SP->type_list);
   fflush(stdout);
 
   /* Prepare one results file for all target recall values. */
