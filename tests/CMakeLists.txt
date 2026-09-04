@@ -20,11 +20,6 @@ add_executable(test_list test_list.cpp)
 target_link_libraries(test_list PRIVATE swarm)
 add_test(NAME test_list COMMAND test_list)
 
-# Beam Search
-add_executable(test_beam_search test_beam-search.cpp)
-target_link_libraries(test_beam_search PRIVATE swarm)
-add_test(NAME test_beam_search COMMAND test_beam_search)
-
 # Swarm Search
 add_executable(test_swarm_search test_swarm-search.cpp)
 target_link_libraries(test_swarm_search PRIVATE swarm)

@@ -15,7 +15,6 @@ namespace swarm {
 
 // MARK: CONTEXT
 
-// Define BeamSearchContext constructor after BeamSearch is complete
 ThreadContext::ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool,
                                        size_t thread_id, size_t team_id)
     : searcher_(searcher), thread_pool_(thread_pool), thread_id_(thread_id), team_id_(team_id) {
@@ -34,23 +33,17 @@ ThreadPool::ThreadPool(const SwarmSearch* searcher, size_t num_threads_per_team,
   size_t dataset_size = searcher_->get_dataset_size();
 
   // initialize the data for each team
-  team_mutex_.resize(num_teams_);
   team_barrier_.resize(num_teams_);
   team_list_.resize(num_teams_);
   // team_query_id_ already an array
-  team_beam_.resize(num_teams_);
   team_search_beams_.resize(num_teams_);
   team_merge_workspace_.resize(num_teams_);
   // team_tally_ already an array
-  // team_tally_top_ already an array
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
-    pthread_mutex_init(&team_mutex_[team_id], NULL);
     pthread_barrier_init(&team_barrier_[team_id], NULL, num_threads_per_team);
     team_list_[team_id] = new AtomicVisitedBitset(dataset_size);
     team_query_id_[team_id].store(team_id);  // INITIALIZE QUERY ID BY TEAM ID
-    team_beam_[team_id].clear();
     team_tally_[team_id].store(0);
-    team_tally_top_[team_id].store(0);
   }
   
   // create the context for each worker
@@ -84,17 +77,14 @@ ThreadPool::~ThreadPool() {
 
   // delete per-team vars
   for (size_t team_id = 0; team_id < num_teams_; team_id++) {
-    pthread_mutex_destroy(&team_mutex_[team_id]);
     pthread_barrier_destroy(&team_barrier_[team_id]);
     delete team_list_[team_id];
   }
-  team_mutex_.clear();
   team_barrier_.clear();
   team_list_.clear();
   // team_query_id_
   searcher_ = nullptr;
   // team_tally_
-  // team_tally_top_
 }
 
 // renew the lists to ensure no reset during batch query
@@ -117,11 +107,6 @@ void ThreadPool::search(const std::vector<const data_t*>& queries, worker_fn_t w
   results_ = &results;
   latencies.resize(num_queries_);
   latencies_ = &latencies;
-
-  // reset teams
-  for (size_t team_id = 0; team_id < num_teams_; team_id++) {
-    team_beam_[team_id].clear();
-  }
 
   // launching the threads
   cpu_set_t cpu_set;

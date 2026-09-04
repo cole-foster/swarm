@@ -100,7 +100,7 @@ int main(int argc, char** argv) {
   app.add_option("--vec_b", vec_beam_width,
                  "one beam width per (-m, -t) configuration; non-empty avoids optimization");
 
-  /* termination options, neglecting two-stage for now */
+  /* termination options */
   std::vector<size_t> vec_max_tally = {0};
   app.add_option("-M", vec_max_tally, "vec_max_tally");
   CLI11_PARSE(app, argc, argv);
@@ -203,7 +203,6 @@ int main(int argc, char** argv) {
 
   // MARK: RUN
   printf("Graph: %s\n", graph_path.c_str());
-  printf("Type Starts: %d\n", engine.SP->type_starts);
   printf("Type List: %d\n", engine.SP->type_list);
   fflush(stdout);
 

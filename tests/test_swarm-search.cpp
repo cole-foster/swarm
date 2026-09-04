@@ -369,39 +369,4 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
 //     searcher.kill_threads();
 //   }
 
-//   // testing the batch query
-//   SUBCASE("Testing swarm search two-stage, per_team=4, team=1\n") {
-//     SwarmSearch searcher(&dataset, &graph);
-//     searcher.spawn_threads(4, 1);
-
-//     // set threads, doing something while threads are idle
-//     searcher.SP_.k = 1;
-//     searcher.SP_.beam_width = 4;
-//     searcher.SP_.beam_width_top = 1;
-//     searcher.SP_.max_neighbors_top = 4;
-
-//     // setup the batch
-//     {
-//       index_t st = 43;
-//       index_t sz = 23;
-//       std::vector<const data_t*> queries(sz);
-//       for (index_t x = 0; x < sz; x++) {
-//         index_t val = st + x;
-//         queries[x] = dataset.get_index_data_ptr(val);
-//       }
-//       std::vector<std::vector<pair_t>> reses;
-//       std::vector<double> lats;
-
-//       // perform the batch search of the queries
-//       searcher.search_two_stage(queries, reses, lats);
-
-//       // validate correctness
-//       for (index_t x = 0; x < sz; x++) {
-//         index_t val = st + x;
-//         CHECK(reses[x][0].second == val);
-//       }
-//     }
-//     searcher.kill_threads();
-//   }
-
 // }

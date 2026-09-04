@@ -168,14 +168,6 @@ void* thread_main(void* arg) {
   return nullptr;
 }
 
-// MARK: STARTS
-/* init the beam from the start nodes */
-Beam SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes) const {
-  Beam beam(SP_.k_top);
-  swarm_init_beam_impl_(query, start_nodes, beam);
-  return beam;
-}  // fn swarm_search_starts_exhaustive_
-
 // MARK: TERM
 bool SwarmSearch::check_termination_(size_t beam_position) const {
   if (beam_position >= SP_.beam_width) {
@@ -202,20 +194,6 @@ bool SwarmSearch::check_termination_(size_t beam_position, std::atomic<int>& tal
     return true;
   }
   return false;
-}
-
-// MARK: VISITED
-/**
- * @brief swarm search: no communication across threads
- *
- * @param query
- * @param beam
- * @param ctx
- * @return Beam
- */
-Beam SwarmSearch::swarm_search_visited_(const data_t* query, Beam& beam, ThreadContext& ctx) const {
-  swarm_search_visited_impl_(query, beam, ctx);
-  return beam;
 }
 
 };  // namespace swarm
