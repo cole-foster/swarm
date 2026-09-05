@@ -1,42 +1,66 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <doctest.h>
 
-#include <swarm/common.hpp> // if data_t is defined here
+#include <cmath>
+#include <cstddef>
+#include <vector>
+
+#include <doctest.h>
 #include <swarm/distances.hpp>
 
 using namespace swarm;
 
-TEST_CASE("L2Space: zero for identical, monotonic for farther points") {
-    const int dim = 3;
-    distances::L2Space space(dim);
+namespace {
 
-    auto dist = space.get_dist_func();
-    auto param = space.get_dist_func_param();
-
-    data_t a[3] = {1.f, 2.f, 3.f};
-    data_t b[3] = {4.f, 6.f, 3.f};     // farther than a from itself
-    data_t c[3] = {10.f, 10.f, 10.f};  // even farther
-
-    CHECK(dist(a, a, param) == doctest::Approx(0.f));
-    CHECK(dist(a, b, param) > 0.f);
-    CHECK(dist(a, c, param) > dist(a, b, param));
-
-    // data size should match dim * sizeof(data_t)
-    CHECK(space.get_data_size() == sizeof(data_t) * static_cast<size_t>(dim));
+float reference_l2(const float* first, const float* second, size_t dimension) {
+  float result = 0.0f;
+  for (size_t index = 0; index < dimension; ++index) {
+    const float difference = first[index] - second[index];
+    result += difference * difference;
+  }
+  return result;
 }
 
-TEST_CASE("InnerProductSpace: larger self inner-product than with other") {
-    const int dim = 3;
-    distances::InnerProductSpace space(dim);
+float reference_ip(const float* first, const float* second, size_t dimension) {
+  float inner_product = 0.0f;
+  for (size_t index = 0; index < dimension; ++index) {
+    inner_product += first[index] * second[index];
+  }
+  return 1.0f - inner_product;
+}
 
-    auto ip = space.get_dist_func();
-    auto param = space.get_dist_func_param();
+}  // namespace
 
-    data_t a[3] = {1.f, 2.f, 3.f};
-    data_t b[3] = {1.f, 0.f, 0.f};
+TEST_CASE("typed distance kernels match scalar references across SIMD tails") {
+  const std::vector<size_t> dimensions = {
+      1, 3, 15, 16, 17, 31, 32, 33, 96, 100, 200, 768};
 
-    // Inner product with itself should be >= with some other vector
-    CHECK(ip(a, a, param) == doctest::Approx(-13.f));
-    CHECK(ip(a, b, param) == doctest::Approx(0.f));
-    CHECK(space.get_data_size() == sizeof(data_t) * static_cast<size_t>(dim));
+  for (const size_t dimension : dimensions) {
+    CAPTURE(dimension);
+    std::vector<float> first(dimension);
+    std::vector<float> second(dimension);
+    for (size_t index = 0; index < dimension; ++index) {
+      first[index] = std::sin(static_cast<float>(index) * 0.17f) + 0.25f;
+      second[index] = std::cos(static_cast<float>(index) * 0.11f) - 0.5f;
+    }
+
+    const float l2 = distances::distance<DistanceType::L2>(
+        first.data(), second.data(), dimension);
+    const float ip = distances::distance<DistanceType::IP>(
+        first.data(), second.data(), dimension);
+
+    CHECK(l2 == doctest::Approx(reference_l2(first.data(), second.data(), dimension))
+                    .epsilon(1e-5));
+    CHECK(ip == doctest::Approx(reference_ip(first.data(), second.data(), dimension))
+                    .epsilon(1e-5));
+  }
+}
+
+TEST_CASE("distance type parsing is case insensitive") {
+  CHECK(to_DistanceType("L2") == DistanceType::L2);
+  CHECK(to_DistanceType("l2") == DistanceType::L2);
+  CHECK(to_DistanceType("IP") == DistanceType::IP);
+  CHECK(to_DistanceType("ip") == DistanceType::IP);
+  CHECK(to_DistanceType("cosine") == DistanceType::invalid);
+  CHECK(to_string(DistanceType::L2) == "L2");
+  CHECK(to_string(DistanceType::IP) == "IP");
 }

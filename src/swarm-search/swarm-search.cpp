@@ -36,10 +36,17 @@ SwarmSearch::~SwarmSearch() {
 void SwarmSearch::search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                          std::vector<double>& latencies) {
   if (!thread_pool_) throw std::runtime_error("ERROR: SwarmSearch, threads not initialized");
-  thread_pool_->search(queries, thread_main, results, latencies);
-  return;
+  switch (dataset_->get_distance_type()) {
+    case DistanceType::L2:
+      return thread_pool_->search(queries, &thread_main<DistanceType::L2>, results, latencies);
+    case DistanceType::IP:
+      return thread_pool_->search(queries, &thread_main<DistanceType::IP>, results, latencies);
+    default:
+      throw std::runtime_error("ERROR: Swarm search has an invalid distance type");
+  }
 }
 
+template <DistanceType Metric>
 void SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
                                    SearchBeam& beam) const {
   beam.clear();
@@ -50,7 +57,7 @@ void SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_
 #endif
 
   for (const index_t start_node : start_nodes) {
-    beam.insert(start_node, compute_distance_(query, start_node));
+    beam.insert(start_node, compute_distance_<Metric>(query, start_node));
   }
 
 #ifdef _RECORD_METRICS
@@ -59,6 +66,7 @@ void SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_
 #endif
 }
 
+template <DistanceType Metric>
 void SwarmSearch::swarm_search_visited_(const data_t* query, SearchBeam& beam,
                                         ThreadContext& ctx) const {
   const size_t team_id = ctx.team_id_;
@@ -91,7 +99,7 @@ void SwarmSearch::swarm_search_visited_(const data_t* query, SearchBeam& beam,
       const index_t neighbor_node = neighbors[i];
       if (!team_list.insert(neighbor_node)) continue;
 
-      const float neighbor_dist = compute_distance_(query, neighbor_node);
+      const float neighbor_dist = compute_distance_<Metric>(query, neighbor_node);
       local_distances++;
       beam.insert(neighbor_node, neighbor_dist);
     }
@@ -107,6 +115,7 @@ void SwarmSearch::swarm_search_visited_(const data_t* query, SearchBeam& beam,
 
 // MARK: MAIN
 /* main function run continuously by the threads */
+template <DistanceType Metric>
 void* thread_main(void* arg) {
   /* init search context */
   ThreadContext& ctx = *reinterpret_cast<ThreadContext*>(arg);
@@ -143,8 +152,8 @@ void* thread_main(void* arg) {
   while (q < pool.num_queries_) {
 
     const data_t* query = (*pool.queries_)[q];
-    searcher.swarm_init_beam_(query, start_nodes, ctx.search_beam_);
-    searcher.swarm_search_visited_(query, ctx.search_beam_, ctx);
+    searcher.swarm_init_beam_<Metric>(query, start_nodes, ctx.search_beam_);
+    searcher.swarm_search_visited_<Metric>(query, ctx.search_beam_, ctx);
     pthread_barrier_wait(barrier);
 
     // team leader saves result and increments thread

@@ -65,6 +65,21 @@ void SwarmSearch::search_beam(const std::vector<const data_t*>& queries, std::ve
     throw std::runtime_error("ERROR: Beam search threads not initialized");
   }
 
+  switch (dataset_->get_distance_type()) {
+    case DistanceType::L2:
+      return search_beam_impl_<DistanceType::L2>(queries, results, latencies);
+    case DistanceType::IP:
+      return search_beam_impl_<DistanceType::IP>(queries, results, latencies);
+    default:
+      throw std::runtime_error("ERROR: Beam search has an invalid distance type");
+  }
+}
+
+template <DistanceType Metric>
+void SwarmSearch::search_beam_impl_(
+    const std::vector<const data_t*>& queries,
+    std::vector<std::vector<pair_t>>& results,
+    std::vector<double>& latencies) {
   // prepare the searcher
   size_t num_queries = queries.size();
   results.resize(num_queries);
@@ -83,12 +98,12 @@ void SwarmSearch::search_beam(const std::vector<const data_t*>& queries, std::ve
     size_t local_hops = 0;
 
     // init the beam
-    beam_init_beam_(queries[q], start_nodes, candidates, visited_list,
-                    local_distances, local_hops);
+    beam_init_beam_<Metric>(queries[q], start_nodes, candidates, visited_list,
+                            local_distances, local_hops);
 
     // perform the beam search
-    internal_beam_search(queries[q], candidates, visited_list,
-                         local_distances, local_hops);
+    internal_beam_search<Metric>(queries[q], candidates, visited_list,
+                                 local_distances, local_hops);
 
     // save the result
     results[q] = candidates.get_pair_vec();
@@ -110,6 +125,7 @@ void SwarmSearch::search_beam(const std::vector<const data_t*>& queries, std::ve
 
 // MARK: INIT
 /* Initialize a conventional beam without shared/atomic swarm state. */
+template <DistanceType Metric>
 void SwarmSearch::beam_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
                                   SearchBeam& beam, TagArray& visited_list,
                                   size_t& local_distances, size_t& local_hops) const {
@@ -119,7 +135,7 @@ void SwarmSearch::beam_init_beam_(const data_t* query, const std::vector<index_t
 
   for (const index_t start_node : start_nodes) {
     if (!visited_list.insert(start_node)) continue;
-    beam.insert(start_node, compute_distance_(query, start_node));
+    beam.insert(start_node, compute_distance_<Metric>(query, start_node));
     local_distances++;
   }
   if (!start_nodes.empty()) local_hops++;
@@ -133,6 +149,7 @@ void SwarmSearch::beam_init_beam_(const data_t* query, const std::vector<index_t
  * @param beam
  * @param visited_list
  */
+template <DistanceType Metric>
 void SwarmSearch::internal_beam_search(const data_t* query, SearchBeam& beam,
                                        TagArray& visited_list, size_t& local_distances,
                                        size_t& local_hops) const {
@@ -166,7 +183,7 @@ void SwarmSearch::internal_beam_search(const data_t* query, SearchBeam& beam,
       if (!visited_list.insert(neighbor_node)) continue;
 
       // add to the beam (if applicable)
-      float neighbor_dist = compute_distance_(query, neighbor_node);
+      float neighbor_dist = compute_distance_<Metric>(query, neighbor_node);
       local_distances++;
       beam.insert(neighbor_node, neighbor_dist);
     }

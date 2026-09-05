@@ -131,17 +131,21 @@ class SwarmSearch {
   // PRIVATE --> INTERNAL SEARCH FUNCS
 
   /* init the beam with the given start nodes */
+  template <DistanceType Metric>
   void beam_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
                        SearchBeam& beam, TagArray& visited_list,
                        size_t& local_distances, size_t& local_hops) const;
+  template <DistanceType Metric>
   void swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
                         SearchBeam& beam) const;
   bool check_termination_(size_t beam_position) const;
   bool check_termination_(size_t beam_position, std::atomic<int>& tally, bool& flag_tallied) const;
 
   /* graph traversal */
+  template <DistanceType Metric>
   void internal_beam_search(const data_t* query, SearchBeam& beam, TagArray& visited_list,
                             size_t& local_distances, size_t& local_hops) const;
+  template <DistanceType Metric>
   void swarm_search_visited_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const;
 
 
@@ -171,9 +175,15 @@ class SwarmSearch {
   const Dataset* dataset_{nullptr};  // non-owning view, cannot change dataset
   const size_t dataset_size_{0};
 
-  inline float compute_distance_(const data_t* index1_ptr, index_t index2) const {
-    return dataset_->compute_distance(index1_ptr, index2);
+  template <DistanceType Metric>
+  inline float compute_distance_(const data_t* query, index_t index) const {
+    return dataset_->compute_distance<Metric>(query, index);
   }
+
+  template <DistanceType Metric>
+  void search_beam_impl_(const std::vector<const data_t*>& queries,
+                         std::vector<std::vector<pair_t>>& results,
+                         std::vector<double>& latencies);
 
   /* graph */
   const Graph* graph_{nullptr};               // non-owning view, cannot change graph
@@ -196,6 +206,7 @@ class SwarmSearch {
 
 
 /* declaring the main thread functions for pthread */
+template <DistanceType Metric>
 void* thread_main(void* arg);
 
 };  // namespace swarm

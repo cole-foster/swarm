@@ -8,7 +8,7 @@ trap 'status=$?; printf "run-parlay.sh failed at line %s (exit status %s)\n" "$L
 # paths
 DATA_DIR="/users/cfoste18/data/cfoste18/datasets/"
 GRAPH_DIR="/users/cfoste18/data/cfoste18/swarm/graphs/"
-RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/9-4/n0/"
+RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/9-5/"
 LOG_DIR="/users/cfoste18/data/cfoste18/swarm/logs/"
 
 SCRIPT_DIR="/users/cfoste18/data/cfoste18/swarm/swarm/build/scripts/"
@@ -33,18 +33,19 @@ K="${2:-10}"
 GRAPH_NAME="VAMANA"
 
 # RECALL_VEC=(0.5 0.6 0.7 0.8 0.85 0.90 0.925 0.95 0.96 0.97 0.98 0.99 0.9925 0.995)
-# WORKERS_VEC=(1 2 3 4 6 8 12 16 24 48)
-# TEAM_VEC=(48 24 16 12 8 6 4 3 2 1)
-# # TALLY_VEC=(0 0 0 0 0 0 0 0 0 0)
+RECALL_VEC=(0.99)
+WORKERS_VEC=(1 2 3 4 6 8 12 16 24 48)
+TEAM_VEC=(48 24 16 12 8 6 4 3 2 1)
+TALLY_VEC=(0 0 0 0 0 0 0 0 0 0)
 # TALLY_VEC=(0 2 3 4 5 7 10 13 20 39) # 80% consensus
 
 # 24-core (single numa node)
-RECALL_VEC=(0.99)
-NUM_THREADS=24
-WORKERS_VEC=(1 2 3 4 6 8 16 24)
-TEAM_VEC=(24 12 8 6 4 3 2 1)
-# TALLY_VEC=(0 0 0 0 0 0 0 0)
-TALLY_VEC=(0 2 3 4 5 7 13 20) # 80% consensus
+# RECALL_VEC=(0.99)
+# NUM_THREADS=24
+# WORKERS_VEC=(1 2 3 4 6 8 16 24)
+# TEAM_VEC=(24 12 8 6 4 3 2 1)
+# # TALLY_VEC=(0 0 0 0 0 0 0 0)
+# TALLY_VEC=(0 2 3 4 5 7 13 20) # 80% consensus
 START_BEAM_WIDTH=4
 
 # Leave empty to optimize beam width for RECALL_VEC. When populated, this must
@@ -108,6 +109,8 @@ SEARCH_ARGS=(
   -P "$DATASET_PATH"
   -Q "$QUERY_PATH"
   -T "$NUM_QUERIES"
+  --data_type "int8"
+  --space "L2"
   --gt_path "$GT_PATH"
   --gn "$GRAPH_NAME"
   -G "$GRAPH_PATH"
@@ -132,5 +135,5 @@ printf '=========================================================\n'
 cd "$SCRIPT_DIR"
 
 # numactl --interleave=all \
-numactl -m 0 -N 0 \
-  "$EXECUTABLE" "${SEARCH_ARGS[@]}" 2>&1 | tee -a "$OUT"
+# numactl -m 0 -N 0 \
+"$EXECUTABLE" "${SEARCH_ARGS[@]}" 2>&1 | tee -a "$OUT"

@@ -141,3 +141,60 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
   }
   searcher.kill_threads();
 }
+
+TEST_CASE("runtime IP dispatch reaches both beam and swarm traversals") {
+  constexpr size_t n = 6;
+  constexpr size_t dimension = 2;
+  constexpr size_t degree = n - 1;
+  constexpr size_t stride = degree + 1;
+
+  const std::vector<data_t> data = {
+      1.0f, 0.0f,
+      0.8f, 0.2f,
+      0.5f, 0.5f,
+      0.0f, 1.0f,
+      -0.5f, 0.5f,
+      -1.0f, 0.0f,
+  };
+  std::vector<index_t> graph_data(n * stride);
+  for (index_t node = 0; node < n; ++node) {
+    graph_data[node * stride] = degree;
+    size_t position = node * stride + 1;
+    for (index_t neighbor = 0; neighbor < n; ++neighbor) {
+      if (neighbor != node) graph_data[position++] = neighbor;
+    }
+  }
+
+  Dataset dataset(data.data(), n, dimension, DistanceType::IP);
+  Graph graph(graph_data.data(), n, degree);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.set_start_nodes(0, {0});
+  searcher.SP_.k = 3;
+  searcher.SP_.k_top = 1;
+  searcher.SP_.beam_width = n;
+  searcher.SP_.max_beam_width = n;
+
+  const data_t query[dimension] = {1.0f, 0.0f};
+  const std::vector<const data_t*> queries = {query};
+  std::vector<pair_t> expected;
+  for (index_t node = 0; node < n; ++node) {
+    expected.emplace_back(dataset.compute_distance(query, node), node);
+  }
+  std::sort(expected.begin(), expected.end());
+  expected.resize(searcher.SP_.k);
+
+  std::vector<std::vector<pair_t>> results;
+  std::vector<double> latencies;
+
+  searcher.spawn_beam_threads(1);
+  searcher.search_beam(queries, results, latencies);
+  REQUIRE(results.size() == 1);
+  CHECK(results[0] == expected);
+  searcher.kill_beam_threads();
+
+  searcher.spawn_threads(1, 1);
+  searcher.search(queries, results, latencies);
+  REQUIRE(results.size() == 1);
+  CHECK(results[0] == expected);
+  searcher.kill_threads();
+}

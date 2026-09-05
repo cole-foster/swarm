@@ -7,8 +7,6 @@
 ///
 ///@copyright Copyright (c) 2025
 
-#include <algorithm>
-#include <cctype>
 #include <string>
 #include <vector>
 
@@ -17,53 +15,20 @@
 
 namespace swarm {
 
-// MARK: DistanceType
-enum struct DistanceType { invalid, L2, IP };  // enum struct DistanceType
-inline std::string to_string(DistanceType val) {
-  switch (val) {
-    case DistanceType::L2:
-      return "L2";
-    case DistanceType::IP:
-      return "IP";
-    default:
-      return "invalid";
-  }
-}
-inline DistanceType to_DistanceType(std::string str) {
-  std::transform(str.begin(), str.end(), str.begin(), [](unsigned char c) {
-    return static_cast<char>(std::toupper(c));
-  });
-  if (str == "L2") {
-    return DistanceType::L2;
-  } else if (str == "IP") {
-    return DistanceType::IP;
-  } else {
-    return DistanceType::invalid;
-  }
-}
-
 // MARK: Dataset
-// class to own the dataset pointer
+// Non-owning search view of a base-vector matrix.
 class Dataset {
  public:
-  Dataset() {};
-  // Dataset(size_t dataset_size, size_t dimension, DistanceType distance_type);
+  Dataset() = default;
   Dataset(const data_t* data, size_t dataset_size, size_t dimension, DistanceType distance_type);
-  ~Dataset() { clear(); }
+  ~Dataset() = default;
 
   // clear all data
   void clear() {
-    // if (data_) {
-    //   delete[] data_;
-    //   data_ = nullptr;
-    // }
-    if (space_) {
-      delete space_;
-      space_ = nullptr;
-    }
+    data_ = nullptr;
     dimension_ = 0;
     dataset_size_ = 0;
-    distance_type_ = DistanceType::L2;
+    distance_type_ = DistanceType::invalid;
   }
 
   /* add/update the point representation */
@@ -83,23 +48,26 @@ class Dataset {
   float compute_distance(const data_t* index1_ptr, index_t index2) const;
   float compute_distance(const data_t* index1_ptr, const data_t* index2_ptr) const;
 
+  template <DistanceType Metric>
+  inline float compute_distance(const data_t* query, index_t index) const {
+    assert(query);
+    assert(index < dataset_size_);
+    return distances::distance<Metric>(query, get_data_by_index(index),
+                                       dimension_);
+  }
+
   // getters
   std::vector<data_t> get_index_data(index_t index) const;
   const data_t* get_index_data_ptr(index_t index) const;
   inline size_t get_dataset_size() const { return dataset_size_; }
   inline size_t get_dimension() const { return dimension_; }
+  inline DistanceType get_distance_type() const { return distance_type_; }
 
  private:
-  const data_t* data_{nullptr};  // owning view of the dataset
+  const data_t* data_{nullptr};  // non-owning
   size_t dataset_size_{0};
   size_t dimension_{0};
   DistanceType distance_type_{DistanceType::invalid};
-
-  // distance measure
-  distances::SpaceInterface<float>* space_{nullptr};
-  DISTFUNC<float> dist_func_;
-  void* dist_func_param_{nullptr};
-  void init_distance();
 
   inline const data_t* get_data_by_index(index_t index) const { return (data_ + index * dimension_); }
 
