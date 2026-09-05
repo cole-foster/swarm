@@ -15,14 +15,17 @@ using namespace swarm;
 #include "helper.hpp"
 
 struct Engine {
-  datasets::Dataset<float>* dataset;
+  const datasets::Matrix* queries;
+  const datasets::GroundTruth* ground_truth;
   SwarmSearch* searcher;
   SwarmSearchParams* SP;
   size_t num_threads_per_team = 1;
   size_t num_teams = 1;
 
-  Engine(datasets::Dataset<float>* ds, SwarmSearch* alg) {
-    dataset = ds;
+  Engine(const datasets::Matrix* query_matrix,
+         const datasets::GroundTruth* gt, SwarmSearch* alg) {
+    queries = query_matrix;
+    ground_truth = gt;
     searcher = alg;
     SP = &searcher->SP_;
   }
@@ -65,13 +68,17 @@ int main(int argc, char** argv) {
 
   /* dataset options */
   std::string dataset_name = "";
-  app.add_option("-D,--dataset_name", dataset_name, "name of the dataset, e.g., MSSPACEV1M, MSSPACEV10M")->required();
+  app.add_option("-D,--dataset_name", dataset_name,
+                 "optional dataset label used for result files");
   std::string dataset_path = "";
   app.add_option("-P,--dataset_path", dataset_path, "path to the dataset")->required();
   std::string queries_path = "";
   app.add_option("-Q,--queries_path", queries_path, "path to the queries")->required();
   std::string gt_path = "";
   app.add_option("--gt_path", gt_path, "path to the gt")->required();
+  std::string data_type_name = "";
+  app.add_option("--data_type", data_type_name,
+                 "on-disk vector type: float, int8, or uint8")->required();
   size_t num_queries = 0;
   app.add_option("-T", num_queries, "num_queries, 0 gives all");
   std::string out_directory = "";
@@ -82,6 +89,8 @@ int main(int argc, char** argv) {
   /* search options */
   size_t k = 10;
   app.add_option("-k", k, "k for knn");
+  std::string space_name = "";
+  app.add_option("--space", space_name, "distance space: l2 or ip")->required();
   std::vector<double> vec_target_recall = {0.95};
   app.add_option("-a,--recall", vec_target_recall, "target recall, tuning beam width");
   std::string graph_name = "";
@@ -98,14 +107,63 @@ int main(int argc, char** argv) {
   app.add_option("--vec_b", vec_beam_width, "beam width to test. Non-empty avoids optimization.");
   CLI11_PARSE(app, argc, argv);
 
+  if (k == 0) {
+    fprintf(stderr, "-k must be greater than zero\n");
+    return 2;
+  }
+  if (num_teams == 0) {
+    fprintf(stderr, "--num_teams must be greater than zero\n");
+    return 2;
+  }
+
+  datasets::DataType data_type = datasets::DataType::Float;
+  try {
+    data_type = datasets::to_data_type(data_type_name);
+  } catch (const std::exception& error) {
+    fprintf(stderr, "%s\n", error.what());
+    return 2;
+  }
+  const swarm::DistanceType distance_type =
+      swarm::to_DistanceType(space_name);
+  if (distance_type == swarm::DistanceType::invalid) {
+    fprintf(stderr, "Unknown space '%s'; expected l2 or ip\n",
+            space_name.c_str());
+    return 2;
+  }
+  if (dataset_name.empty()) {
+    dataset_name = helper::filename_stem(dataset_path);
+  }
+
   // MARK: LOAD
   printf("Loading dataset...\n");
   fflush(stdout);
-  datasets::Dataset<float> DS;
-  DS.load_dataset(datasets::to_DatasetName(dataset_name), dataset_path);
-  DS.print_info();
-  DS.load_queries(datasets::to_DatasetName(dataset_name), queries_path);
-  DS.load_groundtruth(datasets::to_DatasetName(dataset_name), gt_path);
+  datasets::Matrix base =
+      datasets::Matrix::load(dataset_path, data_type);
+  datasets::MatrixLoadOptions query_options;
+  query_options.maximum_rows = num_queries;
+  datasets::Matrix queries =
+      datasets::Matrix::load(queries_path, data_type, query_options);
+  datasets::GroundTruth ground_truth =
+      datasets::GroundTruth::load(gt_path);
+
+  if (base.dimension() != queries.dimension()) {
+    throw std::runtime_error(
+        "Base and query dimensions do not match: " +
+        std::to_string(base.dimension()) + " != " +
+        std::to_string(queries.dimension()));
+  }
+  if (ground_truth.rows() < queries.rows()) {
+    throw std::runtime_error(
+        "Ground truth contains fewer rows than the selected queries");
+  }
+  if (ground_truth.neighbors_per_query() < k) {
+    throw std::runtime_error("Ground truth contains fewer than k neighbors");
+  }
+  printf("Dataset: %s\n", dataset_name.c_str());
+  printf(" * source type: %s\n", datasets::to_string(data_type).c_str());
+  printf(" * rows: %lu\n", base.rows());
+  printf(" * queries: %lu\n", queries.rows());
+  printf(" * dimension: %lu\n", base.dimension());
 
   printf("Loading graph...\n");
   fflush(stdout);
@@ -113,11 +171,11 @@ int main(int argc, char** argv) {
   G.load(graph_path, graphs::to_GraphName(graph_name));
 
   // MARK: SWARM
-  swarm::DistanceType dt = swarm::DistanceType::L2;
-  if (DS.get_distance_type() == datasets::DistanceType::IP) {
-    dt = swarm::DistanceType::IP;
+  if (G.get_dataset_size() != base.rows()) {
+    throw std::runtime_error(
+        "Graph vertex count does not match the number of base vectors");
   }
-  Dataset dataset(DS.get_data_ptr(), DS.get_dataset_size(), DS.get_dimension(), dt);
+  Dataset dataset(base.data(), base.rows(), base.dimension(), distance_type);
   dataset.print_info();
   Graph graph(G.get_graph(), G.get_dataset_size(), G.get_max_degree());
   graph.print_info();
@@ -129,11 +187,8 @@ int main(int argc, char** argv) {
   SwarmSearch searcher(&dataset, &graph);
 
   /* prep the engine */
-  Engine engine(&DS, &searcher);
-  engine.num_queries = DS.get_num_queries();
-  if (num_queries > 0 && num_queries < engine.num_queries) {
-    engine.num_queries = num_queries;
-  }
+  Engine engine(&queries, &ground_truth, &searcher);
+  engine.num_queries = queries.rows();
   engine.k = k;
   engine.SP->k = k;
   engine.SP->beam_width = start_beam_width;     // init, varied by vec or optimization
@@ -151,8 +206,7 @@ int main(int argc, char** argv) {
     engine.SP->max_beam_width = beam_width;
 
     /* prep the queries */
-    std::vector<const float*> queries = engine.dataset->get_queries();
-    queries.resize(engine.num_queries);
+    std::vector<const float*> queries = engine.queries->row_pointers();
 
     /* prep the stats */
     engine.searcher->metrics_distance_computations_.store(0);
@@ -169,7 +223,8 @@ int main(int argc, char** argv) {
     engine.ave_latency = 0;
     for (double val : engine.vec_latencies) engine.ave_latency += val;
     engine.ave_latency /= (double) engine.num_queries;
-    engine.ave_recall = engine.dataset->compute_recall(engine.vec_results, engine.k);
+    engine.ave_recall =
+        engine.ground_truth->compute_recall(engine.vec_results, engine.k);
     engine.ave_hops = double(engine.searcher->metrics_hops_.load()) / double(engine.num_queries);
     engine.ave_distances = double(engine.searcher->metrics_distance_computations_.load()) / double(engine.num_queries);
     return engine.ave_recall; // returning recall

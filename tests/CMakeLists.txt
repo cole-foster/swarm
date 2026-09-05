@@ -5,6 +5,11 @@ add_executable(test_dataset test_dataset.cpp)
 target_link_libraries(test_dataset PRIVATE swarm)
 add_test(NAME test_dataset COMMAND test_dataset)
 
+# Generic dataset/query/ground-truth storage
+add_executable(test_datasets test_datasets.cpp)
+target_link_libraries(test_datasets PRIVATE swarm)
+add_test(NAME test_datasets COMMAND test_datasets)
+
 # Distances
 add_executable(test_distances test_distances.cpp)
 target_link_libraries(test_distances PRIVATE swarm)

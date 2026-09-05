@@ -7,6 +7,8 @@
 ///
 ///@copyright Copyright (c) 2025
 
+#include <algorithm>
+#include <cctype>
 #include <string>
 #include <vector>
 
@@ -27,7 +29,10 @@ inline std::string to_string(DistanceType val) {
       return "invalid";
   }
 }
-inline DistanceType to_DistanceType(const std::string& str) {
+inline DistanceType to_DistanceType(std::string str) {
+  std::transform(str.begin(), str.end(), str.begin(), [](unsigned char c) {
+    return static_cast<char>(std::toupper(c));
+  });
   if (str == "L2") {
     return DistanceType::L2;
   } else if (str == "IP") {
