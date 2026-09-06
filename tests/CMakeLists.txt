@@ -20,6 +20,11 @@ add_executable(test_graph test_graph.cpp)
 target_link_libraries(test_graph PRIVATE swarm)
 add_test(NAME test_graph COMMAND test_graph)
 
+# Owning graph loaders and NUMA first-touch
+add_executable(test_graphs test_graphs.cpp)
+target_link_libraries(test_graphs PRIVATE swarm)
+add_test(NAME test_graphs COMMAND test_graphs)
+
 # List
 add_executable(test_list test_list.cpp)
 target_link_libraries(test_list PRIVATE swarm)

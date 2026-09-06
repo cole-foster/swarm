@@ -8,7 +8,7 @@ trap 'status=$?; printf "run-parlay.sh failed at line %s (exit status %s)\n" "$L
 # paths
 DATA_DIR="/users/cfoste18/data/cfoste18/datasets/"
 GRAPH_DIR="/users/cfoste18/data/cfoste18/swarm/graphs/"
-RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/9-5/"
+RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/9-5/swarm/"
 LOG_DIR="/users/cfoste18/data/cfoste18/swarm/logs/"
 
 SCRIPT_DIR="/users/cfoste18/data/cfoste18/swarm/swarm/build/scripts/"
@@ -52,7 +52,7 @@ START_BEAM_WIDTH=4
 # contain one beam width for each corresponding WORKERS_VEC/TEAM_VEC entry.
 # Fixed widths bypass optimization; each target-recall label repeats the same
 # fixed configurations, so normally use a single RECALL_VEC value in this mode.
-BEAM_VEC=()
+BEAM_VEC=(334 151 99 70 44 33 21 15 11 6)
 # BEAM_VEC=(305 130 81 55 38 26 17 12 8 4)
 
 # MARK: DATASET
@@ -134,6 +134,6 @@ printf '__________ RUNNING SWARM SEARCH FOR %s __________\n' "$DATASET_NAME"
 printf '=========================================================\n'
 cd "$SCRIPT_DIR"
 
-# numactl --interleave=all \
+numactl --interleave=all \
+  "$EXECUTABLE" "${SEARCH_ARGS[@]}" 2>&1 | tee -a "$OUT"
 # numactl -m 0 -N 0 \
-"$EXECUTABLE" "${SEARCH_ARGS[@]}" 2>&1 | tee -a "$OUT"

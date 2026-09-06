@@ -8,15 +8,34 @@
  *@copyright Copyright (c) 2025
  *
  */
+#include <fcntl.h>
+#include <pthread.h>
+#include <sched.h>
 #include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
 
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <memory>
+#include <mutex>
 #include <random>
 #include <sstream>
+#include <stdexcept>
 #include <typeinfo>
+#include <utility>
 #include <vector>
+
+#include <omp.h>
+
+#include <swarm/common.hpp>
 
 namespace graphs {
 
@@ -27,15 +46,13 @@ inline bool file_exists(std::string filename) {
   return (stat(filename.c_str(), &buffer) == 0);
 }
 
-enum struct GraphName { NONE, HNSW, VAMANA, DEG, NSG, CAGRA };
+enum struct GraphName { NONE, HNSW, VAMANA, NSG, CAGRA };
 inline std::string to_string(GraphName val) {
   switch (val) {
     case GraphName::HNSW:
       return "HNSW";
     case GraphName::VAMANA:
       return "VAMANA";
-    case GraphName::DEG:
-      return "DEG";
     case GraphName::NSG:
       return "NSG";
     case GraphName::CAGRA:
@@ -45,28 +62,233 @@ inline std::string to_string(GraphName val) {
   }
 }
 inline GraphName to_GraphName(const std::string& str) {
-  if (str == "HNSW") {
+  if (str.empty() || str == "NONE" || str == "FIXED") {
+    return GraphName::NONE;
+  } else if (str == "HNSW") {
     return GraphName::HNSW;
   } else if (str == "VAMANA") {
     printf("VAMANA detected..\n");
     return GraphName::VAMANA;
-  } else if (str == "DEG") {
-    return GraphName::DEG;
   } else if (str == "NSG") {
     return GraphName::NSG;
   } else if (str == "CAGRA") {
     return GraphName::CAGRA;
   } else {
-    return GraphName::NONE;
+    throw std::invalid_argument("Unknown graph type: " + str);
   }
 }
 
+struct GraphLoadOptions {
+  size_t num_threads{0};
+  size_t block_bytes{4U << 20};
+  bool pin_threads{true};
+};
+
+namespace detail {
+
+inline size_t checked_multiply(size_t first, size_t second,
+                               const std::string& description) {
+  if (first != 0 && second > std::numeric_limits<size_t>::max() / first) {
+    throw std::overflow_error("Overflow computing " + description);
+  }
+  return first * second;
+}
+
+inline size_t checked_add(size_t first, size_t second,
+                          const std::string& description) {
+  if (second > std::numeric_limits<size_t>::max() - first) {
+    throw std::overflow_error("Overflow computing " + description);
+  }
+  return first + second;
+}
+
+class FileDescriptor {
+ public:
+  explicit FileDescriptor(const std::string& path)
+      : path_(path), fd_(::open(path.c_str(), O_RDONLY | O_CLOEXEC)) {
+    if (fd_ < 0) {
+      throw std::runtime_error("Unable to open '" + path_ + "': " +
+                               std::strerror(errno));
+    }
+  }
+
+  ~FileDescriptor() {
+    if (fd_ >= 0) ::close(fd_);
+  }
+
+  FileDescriptor(const FileDescriptor&) = delete;
+  FileDescriptor& operator=(const FileDescriptor&) = delete;
+
+  int get() const { return fd_; }
+
+  size_t size() const {
+    struct stat status {};
+    if (::fstat(fd_, &status) != 0) {
+      throw std::runtime_error("Unable to stat '" + path_ + "': " +
+                               std::strerror(errno));
+    }
+    if (status.st_size < 0) {
+      throw std::runtime_error("Negative file size for: " + path_);
+    }
+    return static_cast<size_t>(status.st_size);
+  }
+
+ private:
+  std::string path_;
+  int fd_{-1};
+};
+
+inline void pread_exact(int fd, void* output, size_t bytes, size_t offset,
+                        const std::string& path) {
+  char* destination = static_cast<char*>(output);
+  size_t completed = 0;
+  while (completed < bytes) {
+    const size_t remaining = bytes - completed;
+    const size_t request = std::min(
+        remaining, static_cast<size_t>(std::numeric_limits<ssize_t>::max()));
+    const ssize_t count =
+        ::pread(fd, destination + completed, request,
+                static_cast<off_t>(offset + completed));
+    if (count < 0) {
+      if (errno == EINTR) continue;
+      throw std::runtime_error("Failed reading '" + path + "': " +
+                               std::strerror(errno));
+    }
+    if (count == 0) {
+      throw std::runtime_error("Unexpected end of file while reading: " + path);
+    }
+    completed += static_cast<size_t>(count);
+  }
+}
+
+inline void pin_current_thread(size_t cpu_id) {
+  if (cpu_id >= CPU_SETSIZE) {
+    throw std::runtime_error("CPU ID exceeds CPU_SETSIZE: " +
+                             std::to_string(cpu_id));
+  }
+  cpu_set_t cpu_set;
+  CPU_ZERO(&cpu_set);
+  CPU_SET(cpu_id, &cpu_set);
+  const int error =
+      ::pthread_setaffinity_np(::pthread_self(), sizeof(cpu_set), &cpu_set);
+  if (error != 0) {
+    throw std::runtime_error("Unable to pin graph loader thread " +
+                             std::to_string(cpu_id) + " to CPU " +
+                             std::to_string(cpu_id) + ": " +
+                             std::strerror(error));
+  }
+}
+
+inline size_t automatic_loader_threads() {
+  const int processors = omp_get_num_procs();
+  if (processors <= 0) return 1;
+  return std::min<size_t>(
+      {static_cast<size_t>(processors),
+       static_cast<size_t>(swarm::MAX_CORES),
+       static_cast<size_t>(CPU_SETSIZE)});
+}
+
+template <typename Function>
+inline void parallel_blocks(size_t block_count,
+                            const GraphLoadOptions& options,
+                            const std::string& operation,
+                            Function&& function) {
+  if (block_count == 0) return;
+  if (options.block_bytes == 0) {
+    throw std::invalid_argument("Graph block_bytes must be greater than zero");
+  }
+  const size_t requested_threads =
+      options.num_threads == 0 ? automatic_loader_threads()
+                               : options.num_threads;
+  if (requested_threads == 0 || requested_threads > swarm::MAX_CORES ||
+      requested_threads > CPU_SETSIZE ||
+      requested_threads >
+          static_cast<size_t>(std::numeric_limits<int>::max())) {
+    throw std::invalid_argument("Invalid graph loader thread count: " +
+                                std::to_string(requested_threads));
+  }
+  const size_t active_threads = std::min(requested_threads, block_count);
+
+  std::atomic<bool> failed{false};
+  std::mutex error_mutex;
+  std::string worker_error;
+  auto record_error = [&](const std::string& message) {
+    bool expected = false;
+    if (failed.compare_exchange_strong(expected, true)) {
+      std::lock_guard<std::mutex> guard(error_mutex);
+      worker_error = message;
+    }
+  };
+
+  const int previous_dynamic = omp_get_dynamic();
+  omp_set_dynamic(0);
+#pragma omp parallel num_threads(static_cast<int>(active_threads)) shared(failed, worker_error)
+  {
+    const size_t thread_id = static_cast<size_t>(omp_get_thread_num());
+    try {
+      if (options.pin_threads) pin_current_thread(thread_id);
+    } catch (const std::exception& error) {
+      record_error(error.what());
+    }
+
+#pragma omp for schedule(static, 1)
+    for (size_t block = 0; block < block_count; ++block) {
+      if (failed.load(std::memory_order_relaxed)) continue;
+      try {
+        function(block);
+      } catch (const std::exception& error) {
+        record_error(error.what());
+      }
+    }
+  }
+  omp_set_dynamic(previous_dynamic);
+
+  if (failed.load()) {
+    throw std::runtime_error("Unable to " + operation + ": " + worker_error);
+  }
+}
+
+inline std::unique_ptr<uint[]> allocate_first_touched(
+    size_t elements, uint value, const GraphLoadOptions& options,
+    const std::string& description) {
+  const size_t bytes =
+      checked_multiply(elements, sizeof(uint), description + " byte count");
+  std::unique_ptr<uint[]> output;
+  try {
+    output.reset(new uint[elements]);
+  } catch (const std::bad_alloc&) {
+    throw std::runtime_error("Unable to allocate " + std::to_string(bytes) +
+                             " bytes for " + description);
+  }
+
+  const size_t elements_per_block =
+      std::max<size_t>(1, options.block_bytes / sizeof(uint));
+  const size_t block_count =
+      elements / elements_per_block +
+      static_cast<size_t>(elements % elements_per_block != 0);
+  parallel_blocks(block_count, options, "first-touch " + description,
+                  [&](size_t block) {
+                    const size_t begin = block * elements_per_block;
+                    const size_t end =
+                        std::min(elements, begin + elements_per_block);
+                    std::fill(output.get() + begin, output.get() + end, value);
+                  });
+  return output;
+}
+
+}  // namespace detail
+
 /* initialiations for I/O funcs */
-void load_graph_fixed_degree(std::string path, uint*& graph, size_t& num_rows, size_t& num_cols);
+void load_graph_fixed_degree(const std::string& path, uint*& graph,
+                             size_t& num_rows, size_t& num_cols,
+                             const GraphLoadOptions& options = {});
 void save_graph_fixed_degree(std::string path, uint*& graph, size_t num_rows, size_t num_cols);
-void load_graph_hnsw(std::string path, uint*& graph, size_t& num_rows, size_t& num_cols);
-void load_graph_parlayann(std::string path, uint*& graph, size_t& num_rows, size_t& num_cols);
-void load_graph_deg(std::string path, uint*& graph, size_t& num_rows, size_t& num_cols);
+void load_graph_hnsw(const std::string& path, uint*& graph, size_t& num_rows,
+                     size_t& num_cols,
+                     const GraphLoadOptions& options = {});
+void load_graph_parlayann(const std::string& path, uint*& graph,
+                          size_t& num_rows, size_t& num_cols,
+                          const GraphLoadOptions& options = {});
 void load_array(std::string path, std::vector<uint>& array, size_t& num_elements);
 void save_array(std::string path, std::vector<uint>& array, size_t& num_elements);
 
@@ -81,30 +303,52 @@ class Graph {
   size_t graph_stride_{0};
 
  public:
-  Graph() {};
-  Graph(size_t dataset_size, size_t max_degree) {
-    init(dataset_size, max_degree);
+  Graph() = default;
+  Graph(size_t dataset_size, size_t max_degree,
+        const GraphLoadOptions& options = {}) {
+    init(dataset_size, max_degree, options);
   }
   ~Graph() { clear(); }
+  Graph(const Graph&) = delete;
+  Graph& operator=(const Graph&) = delete;
+  Graph(Graph&& other) noexcept { *this = std::move(other); }
+  Graph& operator=(Graph&& other) noexcept {
+    if (this == &other) return *this;
+    clear();
+    graph_name_ = other.graph_name_;
+    graph_ = std::exchange(other.graph_, nullptr);
+    dataset_size_ = std::exchange(other.dataset_size_, 0);
+    max_degree_ = std::exchange(other.max_degree_, 0);
+    graph_stride_ = std::exchange(other.graph_stride_, 0);
+    other.graph_name_ = GraphName::NONE;
+    return *this;
+  }
 
   /* initialize a graph in memory */
-  inline void init(size_t dataset_size, size_t max_degree) {
+  inline void init(size_t dataset_size, size_t max_degree,
+                   const GraphLoadOptions& options = {}) {
+    if (dataset_size == 0) {
+      throw std::invalid_argument("Graph dataset size must be greater than zero");
+    }
+    clear();
     dataset_size_ = dataset_size;
     max_degree_ = max_degree;
-    graph_stride_ = max_degree_ + 1;
-    try {
-      graph_ = new uint[dataset_size_ * graph_stride_];
-    } catch (const std::bad_alloc& e) {
-      throw std::runtime_error("Allocation failed, num_bytes = " +
-          std::to_string(dataset_size_ * graph_stride_ * sizeof(uint)));
-    }
-    std::memset(graph_, INVALID_INDEX, dataset_size_ * graph_stride_ * sizeof(uint));
+    graph_stride_ = detail::checked_add(max_degree_, 1, "graph stride");
+    const size_t elements = detail::checked_multiply(
+        dataset_size_, graph_stride_, "graph element count");
+    graph_ = detail::allocate_first_touched(
+                 elements, INVALID_INDEX, options, "graph")
+                 .release();
   }
 
 
   inline void clear() {
     if (graph_) delete[] graph_;
     graph_ = nullptr;
+    graph_name_ = GraphName::NONE;
+    dataset_size_ = 0;
+    max_degree_ = 0;
+    graph_stride_ = 0;
   }
 
   inline void print_info() const {
@@ -148,20 +392,22 @@ class Graph {
   }
 
   /* load graph from file, based on the type of file */
-  inline void load(std::string path, GraphName graph_name = GraphName::NONE) {
+  inline void load(const std::string& path,
+                   GraphName graph_name = GraphName::NONE,
+                   const GraphLoadOptions& options = {}) {
+    clear();
     graph_name_ = graph_name;
     printf("Loading graph type: %s\n", to_string(graph_name_).c_str());
     if (graph_name_ == GraphName::NONE) {
-      load_graph_fixed_degree(path, graph_, dataset_size_, graph_stride_);
+      load_graph_fixed_degree(path, graph_, dataset_size_, graph_stride_,
+                              options);
       max_degree_ = graph_stride_ - 1;
     } else if (graph_name_ == GraphName::HNSW) {
-      load_graph_hnsw(path, graph_, dataset_size_, graph_stride_);
+      load_graph_hnsw(path, graph_, dataset_size_, graph_stride_, options);
       max_degree_ = graph_stride_ - 1;
     } else if (graph_name_ == GraphName::VAMANA) {
-      load_graph_parlayann(path, graph_, dataset_size_, graph_stride_);
-      max_degree_ = graph_stride_ - 1;
-    } else if (graph_name_ == GraphName::DEG) {
-      load_graph_deg(path, graph_, dataset_size_, graph_stride_);
+      load_graph_parlayann(path, graph_, dataset_size_, graph_stride_,
+                           options);
       max_degree_ = graph_stride_ - 1;
     } else {
       throw std::runtime_error("Unknown graph_name specified: " + to_string(graph_name_));
@@ -177,44 +423,60 @@ class Graph {
 
 // MARK: DEFINITIONS
 
-void load_graph_fixed_degree(std::string path, uint*& graph, size_t& num_rows, size_t& num_cols) {
-  // Open the file
-  std::ifstream input_file(path, std::ios::binary);
-  if (!input_file.is_open()) {
-    throw std::runtime_error("Unable to open file: " + path);
+void load_graph_fixed_degree(const std::string& path, uint*& graph,
+                             size_t& num_rows, size_t& num_cols,
+                             const GraphLoadOptions& options) {
+  detail::FileDescriptor input(path);
+  uint32_t header[2]{};
+  detail::pread_exact(input.get(), header, sizeof(header), 0, path);
+  if (header[0] == 0 || header[1] == 0) {
+    throw std::runtime_error("Graph has zero rows or columns: " + path);
   }
 
-  // Read the num rows (first 4 bytes, i.e., an uint32_t)
-  uint32_t nr;
-  input_file.read(reinterpret_cast<char*>(&nr), sizeof(uint32_t));
-  num_rows = (size_t)nr;
-
-  // Read the num cols (first 4 bytes, i.e., an uint32_t)
-  uint32_t nc;
-  input_file.read(reinterpret_cast<char*>(&nc), sizeof(uint32_t));
-  num_cols = (size_t)nc;
-
-  // Get the file size to determine how many vectors are in the file
-  input_file.seekg(0, std::ios::end);
-  size_t file_size = input_file.tellg();
-  input_file.seekg(2 * sizeof(uint32_t), std::ios::beg);  // Go back to just after the rows/cols
-  if (num_rows != (file_size) / (num_cols * sizeof(uint32_t))) {
-    throw std::runtime_error("file size does not match num_rows / num_cols / data type");
+  num_rows = static_cast<size_t>(header[0]);
+  num_cols = static_cast<size_t>(header[1]);
+  const size_t elements =
+      detail::checked_multiply(num_rows, num_cols, "graph element count");
+  const size_t payload_bytes = detail::checked_multiply(
+      elements, sizeof(uint), "graph payload byte count");
+  const size_t expected_file_size = detail::checked_add(
+      sizeof(header), payload_bytes, "graph file size");
+  if (input.size() != expected_file_size) {
+    throw std::runtime_error(
+        "Graph file size mismatch for '" + path + "': got " +
+        std::to_string(input.size()) + ", expected " +
+        std::to_string(expected_file_size));
   }
 
-  // Try to allocate space
+  std::unique_ptr<uint[]> output;
   try {
-    graph = new uint[num_rows * num_cols];
-  } catch (const std::bad_alloc& e) {
-    throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(num_rows * num_cols * sizeof(uint)));
+    output.reset(new uint[elements]);
+  } catch (const std::bad_alloc&) {
+    throw std::runtime_error("Unable to allocate " +
+                             std::to_string(payload_bytes) +
+                             " bytes for graph: " + path);
   }
 
-  // Read all the vectors
-  input_file.read(reinterpret_cast<char*>(graph), num_rows * num_cols * sizeof(uint));
-
-  // Close the file
-  input_file.close();
-  return;
+  const size_t elements_per_block =
+      std::max<size_t>(1, options.block_bytes / sizeof(uint));
+  const size_t block_count =
+      elements / elements_per_block +
+      static_cast<size_t>(elements % elements_per_block != 0);
+  detail::parallel_blocks(block_count, options, "load graph '" + path + "'",
+                          [&](size_t block) {
+                            const size_t first = block * elements_per_block;
+                            const size_t count =
+                                std::min(elements_per_block, elements - first);
+                            const size_t byte_offset = detail::checked_add(
+                                sizeof(header),
+                                detail::checked_multiply(
+                                    first, sizeof(uint), "graph read offset"),
+                                "graph read offset");
+                            detail::pread_exact(
+                                input.get(), output.get() + first,
+                                count * sizeof(uint), byte_offset, path);
+                          });
+  graph = output.release();
 }
 
 /* save a graph to file, fixed-degree array */
@@ -242,7 +504,8 @@ void save_graph_fixed_degree(std::string path, uint*& graph, size_t num_rows, si
 }
 
 /* load the hnsw graph from file */
-void load_graph_hnsw1(std::string path, uint*& graph, size_t& num_rows, size_t& num_cols) {
+void load_graph_hnsw(const std::string& path, uint*& graph, size_t& num_rows,
+                     size_t& num_cols, const GraphLoadOptions& options) {
   // open the file
   std::ifstream input_file(path, std::ios::binary);
   if (!input_file.is_open()) {
@@ -251,143 +514,47 @@ void load_graph_hnsw1(std::string path, uint*& graph, size_t& num_rows, size_t& 
 
   // read the values, as done for hnsw
   {
-    size_t offsetLevel0_;
-    input_file.read((char*)&offsetLevel0_, sizeof(offsetLevel0_));
-    size_t max_elements_;
-    input_file.read((char*)&max_elements_, sizeof(max_elements_));
-    size_t cur_element_count;
-    input_file.read((char*)&cur_element_count, sizeof(cur_element_count));
-    num_rows = cur_element_count;  // number of elements
-    size_t size_data_per_element_;
-    input_file.read((char*)&size_data_per_element_, sizeof(size_data_per_element_));
-    size_t label_offset_;
-    input_file.read((char*)&label_offset_, sizeof(label_offset_));
-    size_t offsetData_;
-    input_file.read((char*)&offsetData_, sizeof(offsetData_));
-    int maxlevel_;
-    input_file.read((char*)&maxlevel_, sizeof(maxlevel_));
-    uint enterpoint_node_;
-    input_file.read((char*)&enterpoint_node_, sizeof(enterpoint_node_));
-    size_t maxM_;
-    input_file.read((char*)&maxM_, sizeof(maxM_));
-    size_t maxM0_;  // 2*M_
-    input_file.read((char*)&maxM0_, sizeof(maxM0_));
-    num_cols = 1 + maxM0_;  // the linked list size: max of maxM0_ links per element
-    size_t M_;
-    input_file.read((char*)&M_, sizeof(M_));
-    double mult_;
-    input_file.read((char*)&mult_, sizeof(mult_));
-    size_t ef_construction_;
-    input_file.read((char*)&ef_construction_, sizeof(ef_construction_));
-
-    // so, our graph has cur_element_count rows and 1+maxM0_ columns
-    try {
-      graph = new uint[num_rows * num_cols];
-    } catch (const std::bad_alloc& e) {
-      throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(num_rows * num_cols * sizeof(uint)));
-    }
-    // size_data_per_element_ = size_links_level0_ + data_size_ + sizeof(size_t);
-    // size_links_level0_ = maxM0_ * sizeof(uint) + sizeof(uint);
-    // data_size_ = s->get_data_size() which is dimension*sizeof(float), but dimension is unknown
-
-    // the format of data_level0_memory_:
-    // - each row of size: size_data_per_element_
-    // - store the neighbors linkedlist first, of size size_links_level0_
-    // - then store the data vector, of size data_size_
-    // - then store the id, of size size_t
-    size_t size_links_level0_ = maxM0_ * sizeof(uint) + sizeof(uint);
-    size_t bytes_remaining = size_data_per_element_ - size_links_level0_;
-    size_t data_size_ = bytes_remaining - sizeof(size_t);
-
-    auto pos_start_data = input_file.tellg();  // to return to
-
-    // start by reading the labels for each point
-    std::vector<size_t> label_vec(num_rows);
-    for (size_t i = 0; i < num_rows; i++) {  // this is internal id
-      input_file.seekg(size_links_level0_ + data_size_,
-                       input_file.cur);  // skip neighbors and label
-
-      // read the external label, add to the map
-      size_t label;
-      input_file.read(reinterpret_cast<char*>(&label), sizeof(label));
-      label_vec[i] = label;
-    }
-
-    // now read the links, converting internal ids to their external labels
-    input_file.seekg(pos_start_data, input_file.beg);
-    for (size_t i = 0; i < num_rows; i++) {  // this is internal id
-      size_t external_i = label_vec[i];
-
-      // reading the neighbors linked list (internal id)
-      std::vector<uint> tmp_vec(maxM0_ + 1);
-      input_file.read(reinterpret_cast<char*>(tmp_vec.data()), size_links_level0_);
-
-      // convert to the proper labels
-      uint num_neighbors = tmp_vec[0];
-      graph[external_i * num_cols] = (uint)num_neighbors;  // size of linked list
-      for (uint j = 0; j < num_neighbors; j++) {
-        uint internal_neighbor = tmp_vec[j + 1];
-        graph[external_i * num_cols + j + 1] = (uint)label_vec[internal_neighbor];
+    auto read_value = [&](auto& value, const char* description) {
+      input_file.read(reinterpret_cast<char*>(&value), sizeof(value));
+      if (!input_file) {
+        throw std::runtime_error("Unable to read HNSW " +
+                                 std::string(description) + " from: " + path);
       }
-      // skip over the data and the label
-      input_file.seekg(bytes_remaining, input_file.cur);
-    }
-    // no need to read the links from the upper layer
-  }
+    };
 
-  input_file.close();
-  return;
-};  // fn load_graph_hnsw
-
-
-/* load the hnsw graph from file */
-void load_graph_hnsw(std::string path, uint*& graph, size_t& num_rows, size_t& num_cols) {
-  // open the file
-  std::ifstream input_file(path, std::ios::binary);
-  if (!input_file.is_open()) {
-    throw std::runtime_error("Unable to open file: " + path);
-  }
-
-  // read the values, as done for hnsw
-  {
     size_t offsetLevel0_;
-    input_file.read((char*)&offsetLevel0_, sizeof(offsetLevel0_));
+    read_value(offsetLevel0_, "level-0 offset");
     size_t max_elements_;
-    input_file.read((char*)&max_elements_, sizeof(max_elements_));
+    read_value(max_elements_, "maximum element count");
     size_t cur_element_count;
-    input_file.read((char*)&cur_element_count, sizeof(cur_element_count));
+    read_value(cur_element_count, "current element count");
     num_rows = cur_element_count;  // number of elements
     size_t size_data_per_element_;
-    input_file.read((char*)&size_data_per_element_, sizeof(size_data_per_element_));
+    read_value(size_data_per_element_, "row size");
     size_t label_offset_;
-    input_file.read((char*)&label_offset_, sizeof(label_offset_));
+    read_value(label_offset_, "label offset");
     size_t offsetData_;
-    input_file.read((char*)&offsetData_, sizeof(offsetData_));
+    read_value(offsetData_, "data offset");
     int maxlevel_;
-    input_file.read((char*)&maxlevel_, sizeof(maxlevel_));
+    read_value(maxlevel_, "maximum level");
     uint enterpoint_node_;
-    input_file.read((char*)&enterpoint_node_, sizeof(enterpoint_node_));
+    read_value(enterpoint_node_, "entry point");
     size_t maxM_;
-    input_file.read((char*)&maxM_, sizeof(maxM_));
+    read_value(maxM_, "maximum upper-layer degree");
     size_t maxM0_;  // 2*M_
-    input_file.read((char*)&maxM0_, sizeof(maxM0_));
-    num_cols = 1 + maxM0_;  // the linked list size: max of maxM0_ links per element
+    read_value(maxM0_, "maximum level-0 degree");
+    num_cols = detail::checked_add(maxM0_, 1, "HNSW graph stride");
     size_t M_;
-    input_file.read((char*)&M_, sizeof(M_));
+    read_value(M_, "upper-layer degree");
     double mult_;
-    input_file.read((char*)&mult_, sizeof(mult_));
+    read_value(mult_, "level multiplier");
     size_t ef_construction_;
-    input_file.read((char*)&ef_construction_, sizeof(ef_construction_));
+    read_value(ef_construction_, "construction beam width");
 
-    // so, our graph has cur_element_count rows and 1+maxM0_ columns
-    try {
-      graph = new uint[num_rows * num_cols];
-    } catch (const std::bad_alloc& e) {
-      throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(num_rows * num_cols * sizeof(uint)));
+    if (num_rows == 0 || num_rows > max_elements_ || maxM0_ == 0 ||
+        size_data_per_element_ == 0) {
+      throw std::runtime_error("Invalid HNSW graph header: " + path);
     }
-
-    // Optional but recommended: unused neighbor slots become zero instead of garbage.
-    std::fill(graph, graph + num_rows * num_cols, 0);
 
     /// size_data_per_element_ = size_links_level0_ + data_size_ + sizeof(size_t);
     // size_links_level0_ = maxM0_ * sizeof(uint) + sizeof(uint);
@@ -398,11 +565,37 @@ void load_graph_hnsw(std::string path, uint*& graph, size_t& num_rows, size_t& n
     // - store the neighbors linkedlist first, of size size_links_level0_
     // - then store the data vector, of size data_size_
     // - then store the id, of size size_t
-    size_t size_links_level0_ = maxM0_ * sizeof(uint) + sizeof(uint);
+    const size_t size_links_level0_ = detail::checked_add(
+        detail::checked_multiply(maxM0_, sizeof(uint),
+                                 "HNSW link-list size"),
+        sizeof(uint), "HNSW link-list size");
+    if (size_data_per_element_ < size_links_level0_ + sizeof(size_t)) {
+      throw std::runtime_error("HNSW row is smaller than its links and label: " +
+                               path);
+    }
     size_t bytes_remaining = size_data_per_element_ - size_links_level0_;
     size_t data_size_ = bytes_remaining - sizeof(size_t);
 
-    auto pos_start_data = input_file.tellg();  // to return to
+    const auto pos_start_data = input_file.tellg();  // to return to
+    if (pos_start_data == std::streampos(-1)) {
+      throw std::runtime_error("Unable to locate HNSW level-0 data: " + path);
+    }
+    const size_t level_zero_offset =
+        static_cast<size_t>(static_cast<std::streamoff>(pos_start_data));
+    const size_t required_file_size = detail::checked_add(
+        level_zero_offset,
+        detail::checked_multiply(num_rows, size_data_per_element_,
+                                 "HNSW level-0 byte count"),
+        "HNSW minimum file size");
+    detail::FileDescriptor size_check(path);
+    if (size_check.size() < required_file_size) {
+      throw std::runtime_error("HNSW level-0 data is truncated: " + path);
+    }
+
+    const size_t graph_elements = detail::checked_multiply(
+        num_rows, num_cols, "HNSW graph element count");
+    std::unique_ptr<uint[]> output = detail::allocate_first_touched(
+        graph_elements, 0, options, "HNSW graph");
 
     // start by reading the labels for each point
     std::vector<size_t> label_vec(num_rows);
@@ -412,7 +605,11 @@ void load_graph_hnsw(std::string path, uint*& graph, size_t& num_rows, size_t& n
 
       // read the external label, add to the map
       size_t label;
-      input_file.read(reinterpret_cast<char*>(&label), sizeof(label));
+      read_value(label, "external label");
+      if (label >= num_rows) {
+        throw std::runtime_error("HNSW external label is out of range: " +
+                                 std::to_string(label));
+      }
       label_vec[i] = label;
     }
 
@@ -420,8 +617,11 @@ void load_graph_hnsw(std::string path, uint*& graph, size_t& num_rows, size_t& n
     input_file.clear();
     input_file.seekg(pos_start_data, input_file.beg);
 
-    const size_t chunk_rows = 100000;
-    std::vector<char> chunk_buffer(chunk_rows * size_data_per_element_);
+    const size_t chunk_rows =
+        std::max<size_t>(1, options.block_bytes / size_data_per_element_);
+    std::vector<char> chunk_buffer(detail::checked_multiply(
+        std::min(chunk_rows, num_rows), size_data_per_element_,
+        "HNSW input buffer size"));
 
     for (size_t chunk_start = 0; chunk_start < num_rows; chunk_start += chunk_rows) {
       size_t rows_this_chunk = std::min(chunk_rows, num_rows - chunk_start);
@@ -431,8 +631,6 @@ void load_graph_hnsw(std::string path, uint*& graph, size_t& num_rows, size_t& n
       // [links | vector data | label] for each row.
       input_file.read(reinterpret_cast<char*>(chunk_buffer.data()), bytes_this_chunk);
       if (!input_file) {
-        delete[] graph;
-        graph = nullptr;
         throw std::runtime_error("Failed while reading HNSW level-0 chunk");
       }
 
@@ -447,16 +645,24 @@ void load_graph_hnsw(std::string path, uint*& graph, size_t& num_rows, size_t& n
 
         // convert to the proper labels
         uint num_neighbors = tmp_vec[0];
-        graph[external_i * num_cols] = (uint)num_neighbors;  // size of linked list
+        if (num_neighbors > maxM0_) {
+          throw std::runtime_error("HNSW node degree exceeds maximum degree");
+        }
+        output[external_i * num_cols] = num_neighbors;
 
         for (uint j = 0; j < num_neighbors; j++) {
           uint internal_neighbor = tmp_vec[j + 1];
-          graph[external_i * num_cols + j + 1] = (uint)label_vec[internal_neighbor];
+          if (internal_neighbor >= num_rows) {
+            throw std::runtime_error("HNSW neighbor ID is out of range");
+          }
+          output[external_i * num_cols + j + 1] =
+              static_cast<uint>(label_vec[internal_neighbor]);
         }
       }
     }
 
     // no need to read the links from the upper layer
+    graph = output.release();
   }
 
   input_file.close();
@@ -467,7 +673,9 @@ void load_graph_hnsw(std::string path, uint*& graph, size_t& num_rows, size_t& n
 
 
 /* load a graph created by parlayann from file */
-void load_graph_parlayann(std::string path, uint*& graph, size_t& num_rows, size_t& num_cols) {
+void load_graph_parlayann(const std::string& path, uint*& graph,
+                          size_t& num_rows, size_t& num_cols,
+                          const GraphLoadOptions& options) {
   // Open the file
   std::ifstream input_file(path, std::ios::binary);
   if (!input_file.is_open()) {
@@ -477,132 +685,82 @@ void load_graph_parlayann(std::string path, uint*& graph, size_t& num_rows, size
   // Read the num rows (first 4 bytes, i.e., an uint32_t)
   uint32_t nr;
   input_file.read(reinterpret_cast<char*>(&nr), sizeof(uint32_t));
-  num_rows = (size_t)nr;
+  if (!input_file || nr == 0) {
+    throw std::runtime_error("Invalid Vamana graph row count: " + path);
+  }
+  num_rows = static_cast<size_t>(nr);
 
   // Read the max degree (parlayann does this)
   uint32_t max_degree;
   input_file.read(reinterpret_cast<char*>(&max_degree), sizeof(uint32_t));
-  num_cols = (size_t)max_degree + 1;
-
-  // Try to allocate space
-  try {
-    graph = new uint[num_rows * num_cols];
-  } catch (const std::bad_alloc& e) {
-    throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(num_rows * num_cols * sizeof(uint32_t)));
+  if (!input_file) {
+    throw std::runtime_error("Unable to read Vamana maximum degree: " + path);
   }
-  memset(graph, 0, num_rows * num_cols * sizeof(uint32_t)); // initialize as zeros
+  num_cols = detail::checked_add(static_cast<size_t>(max_degree), 1,
+                                 "Vamana graph stride");
+
+  const size_t graph_elements = detail::checked_multiply(
+      num_rows, num_cols, "Vamana graph element count");
 
   /* read the degree for each node (parlayann style) */
   std::vector<uint32_t> vec_degree(num_rows);
-  input_file.read(reinterpret_cast<char*>(vec_degree.data()), num_rows * sizeof(uint32_t));
+  const size_t degree_bytes = detail::checked_multiply(
+      num_rows, sizeof(uint32_t), "Vamana degree byte count");
+  input_file.read(reinterpret_cast<char*>(vec_degree.data()), degree_bytes);
+  if (!input_file) {
+    throw std::runtime_error("Unable to read Vamana degree array: " + path);
+  }
+
+  size_t neighbor_count = 0;
+  for (const uint32_t degree : vec_degree) {
+    if (degree > max_degree) {
+      throw std::runtime_error("Vamana node degree exceeds maximum degree");
+    }
+    neighbor_count = detail::checked_add(
+        neighbor_count, static_cast<size_t>(degree),
+        "Vamana neighbor count");
+  }
+  const size_t expected_file_size = detail::checked_add(
+      2 * sizeof(uint32_t),
+      detail::checked_add(
+          degree_bytes,
+          detail::checked_multiply(neighbor_count, sizeof(uint32_t),
+                                   "Vamana neighbor byte count"),
+          "Vamana payload byte count"),
+      "Vamana file size");
+  detail::FileDescriptor size_check(path);
+  const size_t actual_file_size = size_check.size();
+  if (actual_file_size != expected_file_size) {
+    throw std::runtime_error(
+        "Vamana graph file size mismatch for '" + path + "': got " +
+        std::to_string(actual_file_size) + ", expected " +
+        std::to_string(expected_file_size));
+  }
+
+  std::unique_ptr<uint[]> output = detail::allocate_first_touched(
+      graph_elements, 0, options, "Vamana graph");
 
   /* read the neighbors (compressed format) */
   for (size_t i = 0; i < num_rows; i++) {
     uint32_t degree = vec_degree[i];
-    if (degree > max_degree) throw std::runtime_error("issue: degree larger than max degree");
-    graph[i * num_cols] = degree;
+    output[i * num_cols] = degree;
 
     /* read the neighbors */
-    uint32_t* ptr = graph + i * num_cols + 1;
+    uint32_t* ptr = output.get() + i * num_cols + 1;
     input_file.read(reinterpret_cast<char*>(ptr), degree * sizeof(uint32_t));
-  }
-
-  input_file.close();
-  return;
-};  // fn load_graph_parlayann
-
-/* load a graph created by DEG from file
-    DynamicExplorationGraph/cpp/deglib/include/graph/sizebounded_graph.h line 459
-
-    issue: the neighbors are stored according to internal id, not external.
-    need to skip through file to get external labels first, create map.
-    then, grab the neighbors and convert to external ids
-*/
-void load_graph_deg(std::string path, uint*& graph, size_t& num_rows, size_t& num_cols) {
-  // Open the file
-  std::ifstream input_file(path, std::ios::binary);
-  if (!input_file.is_open()) {
-    throw std::runtime_error("Unable to open file: " + path);
-  }
-
-  /* read info on the space */
-  size_t dimension;
-  {
-    uint8_t metric_type;
-    input_file.read(reinterpret_cast<char*>(&metric_type), sizeof(metric_type));
-    uint16_t dim;
-    input_file.read(reinterpret_cast<char*>(&dim), sizeof(dim));
-    dimension = size_t(dim);
-  }
-
-  // Read the num rows (first 4 bytes, i.e., an uint32_t)
-  uint32_t nr;
-  input_file.read(reinterpret_cast<char*>(&nr), sizeof(uint32_t));
-  num_rows = (size_t)nr;
-
-  // Read the degree (fixed degree)
-  uint8_t edges_per_vertex;
-  input_file.read(reinterpret_cast<char*>(&edges_per_vertex), sizeof(uint8_t));
-  num_cols = (size_t)edges_per_vertex + 1;
-
-  /* storing many things together, single I/O */
-  // feature_byte_size: (uint16_t) number of bytes in the representation, D*sizeof(data_t), assuming float
-  // neighbors: (uint32_t) the labels for the neighbors, contains edges_per_vertex values
-  // weights: (float) the edge weights for the neighbors, contains edges_per_vertex values
-  // label: (uint32_t) the label of the vertex
-  size_t feature_byte_size = dimension * sizeof(float);
-  // uint32_t byte_size_per_vertex = uint32_t(feature_byte_size) + uint32_t(edges_per_vertex) * (sizeof(uint32_t) +
-  // sizeof(float)) + sizeof(uint32_t);
-
-  /* first, read the labels to get external ids, ignore the rest */
-  std::vector<uint32_t> vec_labels(num_rows);
-  /* iterate through all points */
-  for (size_t i = 0; i < num_rows; i++) {
-    // skip the data feature vector, neighbors and weights
-    input_file.seekg(feature_byte_size + edges_per_vertex * (sizeof(uint32_t) + sizeof(float)), std::ios::cur);
-
-    /* read the label */
-    input_file.read(reinterpret_cast<char*>(&vec_labels[i]), sizeof(uint32_t));
-  }
-
-  // Try to allocate space
-  try {
-    graph = new uint[num_rows * num_cols];
-  } catch (const std::bad_alloc& e) {
-    throw std::runtime_error("Allocation failed, num_bytes = " + std::to_string(num_rows * num_cols * sizeof(uint)));
-  }
-
-  /* return back to the beginning */
-  input_file.seekg(sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint32_t) + sizeof(uint8_t), std::ios::beg);
-
-  /* iterate through all points */
-  for (size_t i = 0; i < num_rows; i++) {
-    uint32_t ext_i = vec_labels[i];
-
-    // skip the data feature vector
-    input_file.seekg(feature_byte_size, std::ios::cur);
-
-    // read the neighbors (internal ids)
-    std::vector<uint32_t> tmp(edges_per_vertex);
-    input_file.read(reinterpret_cast<char*>(tmp.data()), edges_per_vertex * sizeof(uint32_t));
-
-    /* convert to the external labels */
-    graph[ext_i * num_cols] = uint32_t(edges_per_vertex);
-    for (size_t j = 0; j < edges_per_vertex; j++) {
-      uint32_t neighbor_internal_id = tmp[j];
-      graph[ext_i * num_cols + 1 + j] = vec_labels[neighbor_internal_id];
+    if (!input_file) {
+      throw std::runtime_error("Unable to read Vamana neighbors: " + path);
     }
-
-    /* skip the edge weights and label */
-    input_file.seekg(edges_per_vertex * sizeof(float) + sizeof(uint32_t), std::ios::cur);
+    for (uint32_t neighbor = 0; neighbor < degree; ++neighbor) {
+      if (ptr[neighbor] >= num_rows) {
+        throw std::runtime_error("Vamana neighbor ID is out of range");
+      }
+    }
   }
 
   input_file.close();
-  return;
-};  // fn load_graph_parlaynn
-
-
-
+  graph = output.release();
+};  // fn load_graph_parlayann
 
 /* load an array of uint */
 void load_array(std::string path, std::vector<uint>& array) {
