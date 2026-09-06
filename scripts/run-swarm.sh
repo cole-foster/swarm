@@ -36,8 +36,8 @@ GRAPH_NAME="VAMANA"
 RECALL_VEC=(0.99)
 WORKERS_VEC=(1 2 3 4 6 8 12 16 24 48)
 TEAM_VEC=(48 24 16 12 8 6 4 3 2 1)
-TALLY_VEC=(0 0 0 0 0 0 0 0 0 0)
-# TALLY_VEC=(0 2 3 4 5 7 10 13 20 39) # 80% consensus
+# TALLY_VEC=(0 0 0 0 0 0 0 0 0 0)
+TALLY_VEC=(0 2 3 4 5 7 10 13 20 39) # 80% consensus
 
 # 24-core (single numa node)
 # RECALL_VEC=(0.99)
@@ -52,7 +52,10 @@ START_BEAM_WIDTH=4
 # contain one beam width for each corresponding WORKERS_VEC/TEAM_VEC entry.
 # Fixed widths bypass optimization; each target-recall label repeats the same
 # fixed configurations, so normally use a single RECALL_VEC value in this mode.
-BEAM_VEC=(334 151 99 70 44 33 21 15 11 6)
+# BEAM_VEC=(334 153 99 71 45 33 21 15 11 6) # for BAREBONES
+BEAM_VEC=(334 145 91 62 43 29 19 13 8 4) # for CBT-80
+
+# BEAM_VEC=(334 151 99 70 44 33 21 15 11 6)
 # BEAM_VEC=(305 130 81 55 38 26 17 12 8 4)
 
 # MARK: DATASET
@@ -116,7 +119,7 @@ SEARCH_ARGS=(
   -G "$GRAPH_PATH"
   -k "$K"
   -a "${RECALL_VEC[@]}"
-  --method "SWARM-CBT80"
+  --method "SWARM-CBT-80"
   -m "${WORKERS_VEC[@]}"
   -t "${TEAM_VEC[@]}"
   -M "${TALLY_VEC[@]}"
