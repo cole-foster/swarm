@@ -114,6 +114,33 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
   std::vector<const data_t*> queries;
   for (index_t query_id : query_ids) queries.push_back(dataset.get_index_data_ptr(query_id));
 
+  {
+    ThreadPool initialized_pool(&searcher, 2, 2);
+    REQUIRE(initialized_pool.thread_info_.size() == 4);
+    REQUIRE(initialized_pool.team_info_.size() == 2);
+    REQUIRE(initialized_pool.query_counter_ != nullptr);
+    CHECK(initialized_pool.query_counter_->load() == 0);
+    for (size_t global_thread = 0; global_thread < 4; ++global_thread) {
+      REQUIRE(initialized_pool.thread_info_[global_thread] != nullptr);
+      CHECK(initialized_pool.thread_info_[global_thread]->thread_id_ ==
+            global_thread % 2);
+      CHECK(initialized_pool.thread_info_[global_thread]->team_id_ ==
+            global_thread / 2);
+    }
+    for (size_t team_id = 0; team_id < 2; ++team_id) {
+      REQUIRE(initialized_pool.team_info_[team_id] != nullptr);
+      const TeamContext& team = *initialized_pool.team_info_[team_id];
+      CHECK(team.query_id_.load() == team_id);
+      CHECK(team.tally_.load() == 0);
+      REQUIRE(team.search_beams_.size() == 2);
+      for (size_t thread = 0; thread < 2; ++thread) {
+        const size_t global_thread = team_id * 2 + thread;
+        CHECK(team.search_beams_[thread] ==
+              &initialized_pool.thread_info_[global_thread]->search_beam_);
+      }
+    }
+  }
+
   searcher.spawn_threads(1, 1);
 
   std::vector<double> latencies;
@@ -140,6 +167,23 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
     for (const pair_t& result : query_results) CHECK(result_ids.insert(result.second).second);
   }
   searcher.kill_threads();
+
+  // Exercise two independently initialized teams, then reuse their NUMA-local
+  // contexts and shared team storage for another batch.
+  searcher.spawn_threads(2, 2);
+  std::vector<std::vector<pair_t>> first_multi_team_results;
+  std::vector<std::vector<pair_t>> repeated_multi_team_results;
+  searcher.search(queries, first_multi_team_results, latencies);
+  searcher.search(queries, repeated_multi_team_results, latencies);
+  CHECK(repeated_multi_team_results == first_multi_team_results);
+  for (size_t query = 0; query < query_ids.size(); ++query) {
+    REQUIRE(first_multi_team_results[query].size() == searcher.SP_.k);
+    CHECK(first_multi_team_results[query][0].second == query_ids[query]);
+  }
+  searcher.kill_threads();
+
+  CHECK_THROWS_AS(searcher.spawn_threads(0, 1), std::invalid_argument);
+  CHECK_THROWS_AS(searcher.spawn_threads(1, 0), std::invalid_argument);
 }
 
 TEST_CASE("runtime IP dispatch reaches both beam and swarm traversals") {

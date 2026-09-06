@@ -1,136 +1,357 @@
 ///@file swarm-search-pool.cpp
 ///@author Cole Foster (cole_foster@brown.edu)
-///@brief
-///@version 0.1
-///@date 2025-10-27
-///
-///@copyright Copyright (c) 2025
-///
-///
+///@brief NUMA-aware initialization and launch of Swarm search workers
+///@version 0.2
+///@date 2026-09-05
+
+#include <sched.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <exception>
+#include <limits>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 #include <swarm/swarm-search.hpp>
-#include <swarm/utils.hpp>
 
 namespace swarm {
+namespace {
+
+void create_pinned_thread(pthread_t* thread, size_t cpu_id,
+                          void* (*entry_point)(void*), void* argument) {
+#ifdef _PIN_THREADS
+  if (cpu_id >= CPU_SETSIZE) {
+    throw std::runtime_error("CPU ID exceeds CPU_SETSIZE: " +
+                             std::to_string(cpu_id));
+  }
+
+  pthread_attr_t attributes;
+  int error = pthread_attr_init(&attributes);
+  if (error != 0) {
+    throw std::runtime_error("Unable to initialize pthread attributes: " +
+                             std::string(std::strerror(error)));
+  }
+
+  cpu_set_t cpu_set;
+  CPU_ZERO(&cpu_set);
+  CPU_SET(cpu_id, &cpu_set);
+  error = pthread_attr_setaffinity_np(&attributes, sizeof(cpu_set), &cpu_set);
+  if (error != 0) {
+    pthread_attr_destroy(&attributes);
+    throw std::runtime_error("Unable to configure affinity for CPU " +
+                             std::to_string(cpu_id) + ": " +
+                             std::strerror(error));
+  }
+  error = pthread_create(thread, &attributes, entry_point, argument);
+  pthread_attr_destroy(&attributes);
+  if (error != 0) {
+    throw std::runtime_error("Unable to create pthread pinned to CPU " +
+                             std::to_string(cpu_id) + ": " +
+                             std::strerror(error));
+  }
+#else
+  (void)cpu_id;
+  const int error = pthread_create(thread, nullptr, entry_point, argument);
+  if (error != 0) {
+    throw std::runtime_error("Unable to create pthread: " +
+                             std::string(std::strerror(error)));
+  }
+#endif
+}
+
+struct InitializationState {
+  std::mutex mutex;
+  std::string error;
+
+  void record(const std::string& message) {
+    std::lock_guard<std::mutex> guard(mutex);
+    if (error.empty()) error = message;
+  }
+};
+
+struct WorkerInitializationTask {
+  ThreadPool* pool;
+  size_t global_thread_id;
+  size_t initial_beam_capacity;
+  InitializationState* state;
+  size_t global_cpu_id;
+};
+
+void* initialize_worker_context(void* raw_task) noexcept {
+  auto& task = *static_cast<WorkerInitializationTask*>(raw_task);
+  try {
+    const size_t team_id =
+        task.global_thread_id / task.pool->num_threads_per_team_;
+    const size_t thread_id =
+        task.global_thread_id % task.pool->num_threads_per_team_;
+    task.pool->thread_info_[task.global_thread_id] =
+        std::make_unique<ThreadContext>(
+            task.pool->searcher_, task.pool, thread_id, team_id,
+            task.initial_beam_capacity);
+  } catch (const std::exception& error) {
+    task.state->record(error.what());
+  } catch (...) {
+    task.state->record("Unknown exception initializing worker context");
+  }
+  return nullptr;
+}
+
+struct TeamInitializationTask {
+  ThreadPool* pool;
+  size_t team_id;
+  size_t dataset_size;
+  size_t result_capacity;
+  InitializationState* state;
+  size_t global_cpu_id;
+};
+
+void* initialize_team_context(void* raw_task) noexcept {
+  auto& task = *static_cast<TeamInitializationTask*>(raw_task);
+  try {
+    auto team = std::make_unique<TeamContext>(
+        task.dataset_size, task.pool->num_threads_per_team_,
+        static_cast<uint>(task.team_id), task.result_capacity);
+    for (size_t thread_id = 0;
+         thread_id < task.pool->num_threads_per_team_; ++thread_id) {
+      const size_t global_thread_id =
+          task.team_id * task.pool->num_threads_per_team_ + thread_id;
+      if (!task.pool->thread_info_[global_thread_id]) {
+        throw std::runtime_error("Worker context was not initialized");
+      }
+      team->search_beams_.push_back(
+          &task.pool->thread_info_[global_thread_id]->search_beam_);
+    }
+    if (task.team_id == 0) {
+      task.pool->query_counter_ =
+          std::make_unique<std::atomic<uint>>(uint{0});
+    }
+    task.pool->team_info_[task.team_id] = std::move(team);
+  } catch (const std::exception& error) {
+    task.state->record(error.what());
+  } catch (...) {
+    task.state->record("Unknown exception initializing team context");
+  }
+  return nullptr;
+}
+
+template <typename Task>
+void run_initialization_phase(std::vector<Task>& tasks,
+                              void* (*entry_point)(void*),
+                              const std::string& description) {
+  std::vector<pthread_t> threads(tasks.size());
+  size_t created = 0;
+  try {
+    for (; created < tasks.size(); ++created) {
+      create_pinned_thread(&threads[created], tasks[created].global_cpu_id,
+                           entry_point, &tasks[created]);
+    }
+  } catch (...) {
+    for (size_t thread = 0; thread < created; ++thread) {
+      pthread_join(threads[thread], nullptr);
+    }
+    throw;
+  }
+
+  std::string join_error;
+  for (size_t thread = 0; thread < created; ++thread) {
+    const int error = pthread_join(threads[thread], nullptr);
+    if (error != 0 && join_error.empty()) {
+      join_error = std::strerror(error);
+    }
+  }
+  if (!join_error.empty()) {
+    throw std::runtime_error("Unable to join " + description +
+                             " thread: " + join_error);
+  }
+
+  if (!tasks.empty() && !tasks.front().state->error.empty()) {
+    throw std::runtime_error("Unable to initialize " + description + ": " +
+                             tasks.front().state->error);
+  }
+}
+
+enum class WorkerGateState { waiting, run, abort };
+
+struct WorkerStartGate {
+  std::atomic<WorkerGateState> state{WorkerGateState::waiting};
+};
+
+struct WorkerLaunchTask {
+  WorkerStartGate* gate;
+  ThreadPool::worker_fn_t worker;
+  ThreadContext* context;
+};
+
+void* launch_worker(void* raw_task) {
+  auto& task = *static_cast<WorkerLaunchTask*>(raw_task);
+  WorkerGateState state = task.gate->state.load(std::memory_order_acquire);
+  while (state == WorkerGateState::waiting) {
+    sched_yield();
+    state = task.gate->state.load(std::memory_order_acquire);
+  }
+  if (state == WorkerGateState::abort) return nullptr;
+  return task.worker(task.context);
+}
+
+}  // namespace
 
 // MARK: CONTEXT
 
-ThreadContext::ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool,
-                                       size_t thread_id, size_t team_id)
-    : searcher_(searcher), thread_pool_(thread_pool), thread_id_(thread_id), team_id_(team_id) {}
+ThreadContext::ThreadContext(const SwarmSearch* searcher,
+                             ThreadPool* thread_pool, size_t thread_id,
+                             size_t team_id, size_t initial_beam_capacity)
+    : searcher_(searcher),
+      thread_pool_(thread_pool),
+      thread_id_(thread_id),
+      team_id_(team_id),
+      search_beam_(initial_beam_capacity) {}
+
+TeamContext::TeamContext(size_t dataset_size, size_t num_threads,
+                         uint initial_query_id, size_t result_capacity)
+    : visited_(dataset_size),
+      query_id_(initial_query_id),
+      tally_(0) {
+  const int error = pthread_barrier_init(
+      &barrier_, nullptr, static_cast<unsigned>(num_threads));
+  if (error != 0) {
+    throw std::runtime_error("Unable to initialize team barrier: " +
+                             std::string(std::strerror(error)));
+  }
+  try {
+    search_beams_.reserve(num_threads);
+    merge_workspace_.heap.reserve(num_threads);
+    merge_workspace_.seen.reserve(result_capacity);
+  } catch (...) {
+    pthread_barrier_destroy(&barrier_);
+    throw;
+  }
+}
+
+TeamContext::~TeamContext() { pthread_barrier_destroy(&barrier_); }
 
 // MARK: POOL
 
-ThreadPool::ThreadPool(const SwarmSearch* searcher, size_t num_threads_per_team, size_t num_teams)
-    : searcher_(searcher), num_threads_per_team_(num_threads_per_team), num_teams_(num_teams) {
+ThreadPool::ThreadPool(const SwarmSearch* searcher,
+                       size_t num_threads_per_team, size_t num_teams)
+    : searcher_(searcher),
+      num_threads_per_team_(num_threads_per_team),
+      num_teams_(num_teams) {
+  if (!searcher_) throw std::invalid_argument("ThreadPool searcher is null");
+  if (num_threads_per_team_ == 0 || num_teams_ == 0) {
+    throw std::invalid_argument(
+        "ThreadPool requires at least one thread and one team");
+  }
+  if (num_threads_per_team_ > MAX_CORES / num_teams_) {
+    throw std::invalid_argument(
+        "Requested thread count exceeds MAX_CORES=" +
+        std::to_string(MAX_CORES));
+  }
   num_threads_ = num_teams_ * num_threads_per_team_;
-  if (num_threads_ > MAX_CORES) {
-    throw std::runtime_error("Error: requested too many threads: MAX_CORES=" + std::to_string(MAX_CORES) +
-                             ", requested=" + std::to_string(num_threads_));
-  }
-  size_t dataset_size = searcher_->get_dataset_size();
 
-  // initialize the data for each team
-  team_barrier_.resize(num_teams_);
-  team_list_.resize(num_teams_);
-  // team_query_id_ already an array
-  team_search_beams_.resize(num_teams_);
-  team_merge_workspace_.resize(num_teams_);
-  // team_tally_ already an array
-  for (size_t team_id = 0; team_id < num_teams_; team_id++) {
-    pthread_barrier_init(&team_barrier_[team_id], NULL, num_threads_per_team);
-    team_list_[team_id] = new AtomicVisitedBitset(dataset_size);
-    team_query_id_[team_id].store(team_id);  // INITIALIZE QUERY ID BY TEAM ID
-    team_tally_[team_id].store(0);
-  }
-  
-  // create the context for each worker
-  thread_info_.clear();
-  thread_info_.reserve(num_threads_);
-  for (size_t team_id = 0; team_id < num_teams_; team_id++) {
-    for (size_t thread_id = 0; thread_id < num_threads_per_team_; thread_id++) {
-      thread_info_.emplace_back(searcher_, (this), thread_id, team_id);
-    }
-  }
-  for (size_t team_id = 0; team_id < num_teams_; ++team_id) {
-    SearchBeamViews& beams = team_search_beams_[team_id];
-    beams.reserve(num_threads_per_team_);
-    for (size_t worker = 0; worker < num_threads_per_team_; ++worker) {
-      beams.push_back(&thread_info_[team_id * num_threads_per_team_ + worker].search_beam_);
-    }
-  }
   threads_.resize(num_threads_);
-}
+  thread_info_.resize(num_threads_);
+  team_info_.resize(num_teams_);
 
-ThreadPool::~ThreadPool() {
-  // delete the thread vars
-  threads_.clear();
-  team_search_beams_.clear();
-  team_merge_workspace_.clear();
-  thread_info_.clear();
+  const SwarmSearchParams& params = searcher_->get_search_params();
+  const size_t initial_beam_capacity =
+      std::max<size_t>({1, params.k, params.k_top, params.beam_width,
+                        params.max_beam_width});
 
-  // delete per-team vars
-  for (size_t team_id = 0; team_id < num_teams_; team_id++) {
-    pthread_barrier_destroy(&team_barrier_[team_id]);
-    delete team_list_[team_id];
+  InitializationState worker_state;
+  std::vector<WorkerInitializationTask> worker_tasks;
+  worker_tasks.reserve(num_threads_);
+  for (size_t global_thread_id = 0; global_thread_id < num_threads_;
+       ++global_thread_id) {
+    worker_tasks.push_back({this, global_thread_id, initial_beam_capacity,
+                            &worker_state, global_thread_id});
   }
-  team_barrier_.clear();
-  team_list_.clear();
-  // team_query_id_
-  searcher_ = nullptr;
-  // team_tally_
+  run_initialization_phase(worker_tasks, initialize_worker_context,
+                           "worker contexts");
+
+  InitializationState team_state;
+  std::vector<TeamInitializationTask> team_tasks;
+  team_tasks.reserve(num_teams_);
+  for (size_t team_id = 0; team_id < num_teams_; ++team_id) {
+    const size_t leader_cpu = team_id * num_threads_per_team_;
+    team_tasks.push_back({this, team_id, searcher_->get_dataset_size(),
+                          params.k, &team_state, leader_cpu});
+  }
+  run_initialization_phase(team_tasks, initialize_team_context,
+                           "team contexts");
+
+  if (!query_counter_) {
+    throw std::runtime_error("Global query counter was not initialized");
+  }
 }
 
-void ThreadPool::search(const std::vector<const data_t*>& queries, worker_fn_t worker_fn,
-                                   std::vector<std::vector<pair_t>>& results, std::vector<double>& latencies) {
-  // prepare
-  num_queries_ = queries.size();
+ThreadPool::~ThreadPool() = default;
+
+void ThreadPool::search(const std::vector<const data_t*>& queries,
+                        worker_fn_t worker_fn,
+                        std::vector<std::vector<pair_t>>& results,
+                        std::vector<double>& latencies) {
+  if (!worker_fn) throw std::invalid_argument("Search worker is null");
+  if (queries.size() > std::numeric_limits<uint>::max()) {
+    throw std::invalid_argument("Query count exceeds uint32_t range");
+  }
+  num_queries_ = static_cast<uint>(queries.size());
   queries_ = &queries;
-  query_counter_.store(0);
+  query_counter_->store(0, std::memory_order_relaxed);
   results.resize(num_queries_);
   results_ = &results;
   latencies.resize(num_queries_);
   latencies_ = &latencies;
 
-  // launching the threads
-  cpu_set_t cpu_set;
-  CPU_ZERO(&cpu_set);
-  CPU_SET(0, &cpu_set);
-  threads_.resize(num_threads_);
-  for (size_t tid = 0; tid < num_threads_; tid++) {
-    if (pthread_create(&threads_[tid], NULL, worker_fn, &thread_info_[tid]) != 0)
-      throw std::runtime_error("issue creating p_thread #" + std::to_string(tid));
-
-#ifdef _PIN_THREADS
-    size_t cid = tid;
-    CPU_ZERO(&cpu_set);
-    CPU_SET(cid, &cpu_set);
-    if (pthread_setaffinity_np(threads_[tid], sizeof(cpu_set_t), &cpu_set) != 0)
-      throw std::runtime_error("issue pinning p_thread #" + std::to_string(tid) + "to core #" + std::to_string(cid));
-#endif
+  WorkerStartGate gate;
+  std::vector<WorkerLaunchTask> launch_tasks;
+  launch_tasks.reserve(num_threads_);
+  for (size_t thread = 0; thread < num_threads_; ++thread) {
+    launch_tasks.push_back(
+        {&gate, worker_fn, thread_info_[thread].get()});
   }
 
-  // done when the threads join
-  for (size_t tid = 0; tid < num_threads_; tid++) {
-    pthread_join(threads_[tid], NULL);
+  size_t created = 0;
+  try {
+    for (; created < num_threads_; ++created) {
+      create_pinned_thread(&threads_[created], created, launch_worker,
+                           &launch_tasks[created]);
+    }
+  } catch (...) {
+    gate.state.store(WorkerGateState::abort, std::memory_order_release);
+    for (size_t thread = 0; thread < created; ++thread) {
+      pthread_join(threads_[thread], nullptr);
+    }
+    throw;
   }
 
-  return;
+  gate.state.store(WorkerGateState::run, std::memory_order_release);
+  std::string join_error;
+  for (size_t thread = 0; thread < created; ++thread) {
+    const int error = pthread_join(threads_[thread], nullptr);
+    if (error != 0 && join_error.empty()) {
+      join_error = std::strerror(error);
+    }
+  }
+  if (!join_error.empty()) {
+    throw std::runtime_error("Unable to join search worker: " + join_error);
+  }
 }
 
 // MARK: SEARCH
 
-// spawn a set of threads, initializing for search
-void SwarmSearch::spawn_threads(size_t num_threads_per_team, size_t num_teams) {
+void SwarmSearch::spawn_threads(size_t num_threads_per_team,
+                                size_t num_teams) {
   kill_threads();
   thread_pool_ = new ThreadPool(this, num_threads_per_team, num_teams);
 }
 
-// destroy the threads
 void SwarmSearch::kill_threads() {
   if (thread_pool_) delete thread_pool_;
   thread_pool_ = nullptr;
 }
 
-
-};  // namespace swarm
+}  // namespace swarm

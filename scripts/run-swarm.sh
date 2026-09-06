@@ -8,7 +8,7 @@ trap 'status=$?; printf "run-parlay.sh failed at line %s (exit status %s)\n" "$L
 # paths
 DATA_DIR="/users/cfoste18/data/cfoste18/datasets/"
 GRAPH_DIR="/users/cfoste18/data/cfoste18/swarm/graphs/"
-RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/9-5/swarm/"
+RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/9-5/cbt/"
 LOG_DIR="/users/cfoste18/data/cfoste18/swarm/logs/"
 
 SCRIPT_DIR="/users/cfoste18/data/cfoste18/swarm/swarm/build/scripts/"
@@ -134,6 +134,6 @@ printf '__________ RUNNING SWARM SEARCH FOR %s __________\n' "$DATASET_NAME"
 printf '=========================================================\n'
 cd "$SCRIPT_DIR"
 
-numactl --interleave=all \
+# numactl --interleave=all \
   "$EXECUTABLE" "${SEARCH_ARGS[@]}" 2>&1 | tee -a "$OUT"
 # numactl -m 0 -N 0 \

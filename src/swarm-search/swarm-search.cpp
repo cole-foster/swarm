@@ -70,8 +70,9 @@ template <DistanceType Metric>
 void SwarmSearch::swarm_search_visited_(const data_t* query, SearchBeam& beam,
                                         ThreadContext& ctx) const {
   const size_t team_id = ctx.team_id_;
-  AtomicVisitedBitset& team_list = *ctx.thread_pool_->team_list_[team_id];
-  std::atomic<int>& team_tally = ctx.thread_pool_->team_tally_[team_id];
+  TeamContext& team = *ctx.thread_pool_->team_info_[team_id];
+  AtomicVisitedBitset& team_list = team.visited_;
+  std::atomic<int>& team_tally = team.tally_;
 
   size_t local_distances = 0;
   size_t local_hops = 0;
@@ -117,6 +118,7 @@ void SwarmSearch::swarm_search_visited_(const data_t* query, SearchBeam& beam,
 /* main function run continuously by the threads */
 template <DistanceType Metric>
 void* thread_main(void* arg) {
+  
   /* init search context */
   ThreadContext& ctx = *reinterpret_cast<ThreadContext*>(arg);
   const SwarmSearch& searcher = *ctx.searcher_;
@@ -130,18 +132,19 @@ void* thread_main(void* arg) {
 
   /* init pool context */
   ThreadPool& pool = *ctx.thread_pool_;
-  std::atomic<uint>& query_id = pool.team_query_id_[team_id];
-  pthread_barrier_t* barrier = &pool.team_barrier_[team_id];
-  AtomicVisitedBitset& team_list = *pool.team_list_[team_id];
-  const SearchBeamViews& team_search_beams = pool.team_search_beams_[team_id];
-  BeamMergeWorkspace& merge_workspace = pool.team_merge_workspace_[team_id];
-  std::atomic<int>& team_tally = pool.team_tally_[team_id];
+  TeamContext& team = *pool.team_info_[team_id];
+  std::atomic<uint>& query_id = team.query_id_;
+  pthread_barrier_t* barrier = &team.barrier_;
+  AtomicVisitedBitset& team_list = team.visited_;
+  const SearchBeamViews& team_search_beams = team.search_beams_;
+  BeamMergeWorkspace& merge_workspace = team.merge_workspace_;
+  std::atomic<int>& team_tally = team.tally_;
 
   /* initialize the search */
   if (thread_id == 0) {
     // Include per-query list reset and team setup in reported latency.
     tStart = std::chrono::high_resolution_clock::now();
-    query_id.store(pool.query_counter_.fetch_add(1));  // increment, pass to other threads
+    query_id.store(pool.query_counter_->fetch_add(1));  // increment, pass to other threads
     team_list.reset();  // initializes shared list for next iter
     team_tally.store(0);
   }
@@ -162,7 +165,7 @@ void* thread_main(void* arg) {
       tEnd = std::chrono::high_resolution_clock::now();
       (*pool.latencies_)[q] = std::chrono::duration<double, std::milli>(tEnd - tStart).count();
       tStart = std::chrono::high_resolution_clock::now();
-      query_id.store(pool.query_counter_.fetch_add(1));  // increment, pass to other threads
+      query_id.store(pool.query_counter_->fetch_add(1));  // increment, pass to other threads
       team_list.reset();  // initializes shared list for next iter
       team_tally.store(0);
     }

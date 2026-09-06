@@ -24,6 +24,7 @@ namespace swarm {
 
 // declare the three classes for references
 struct ThreadContext;
+struct TeamContext;
 struct ThreadPool;
 class SwarmSearch;
 
@@ -37,7 +38,9 @@ struct ThreadContext {
   size_t team_id_{0};
   SearchBeam search_beam_{};
 
-  ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool, size_t thread_id, size_t team_id);
+  ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool,
+                size_t thread_id, size_t team_id,
+                size_t initial_beam_capacity);
 
   // Contexts are non-copyable, but movable so the context vector can reserve storage.
   ThreadContext(const ThreadContext&) = delete;
@@ -46,6 +49,25 @@ struct ThreadContext {
   ThreadContext& operator=(ThreadContext&&) noexcept = default;
 
 };  // struct ThreadContext
+
+// Shared state for one team, allocated and initialized by its pinned leader.
+struct TeamContext {
+  pthread_barrier_t barrier_{};
+  AtomicVisitedBitset visited_;
+  std::atomic<uint> query_id_{0};
+  std::atomic<int> tally_{0};
+  SearchBeamViews search_beams_{};
+  BeamMergeWorkspace merge_workspace_{};
+
+  TeamContext(size_t dataset_size, size_t num_threads,
+              uint initial_query_id, size_t result_capacity);
+  ~TeamContext();
+
+  TeamContext(const TeamContext&) = delete;
+  TeamContext& operator=(const TeamContext&) = delete;
+  TeamContext(TeamContext&&) = delete;
+  TeamContext& operator=(TeamContext&&) = delete;
+};
 
 // MARK: POOL
 // Thread pool, each thread can handle a beam search for a query (in parallel)
@@ -66,19 +88,14 @@ struct ThreadPool {
   size_t num_threads_per_team_{0};
   size_t num_teams_{0};
   std::vector<pthread_t> threads_{};
-  std::vector<ThreadContext> thread_info_{};
+  std::vector<std::unique_ptr<ThreadContext>> thread_info_{};
 
-  // the team variables
-  std::vector<pthread_barrier_t> team_barrier_{};
-  std::vector<AtomicVisitedBitset*> team_list_{};
-  std::atomic<uint> team_query_id_[MAX_CORES];
-  std::vector<SearchBeamViews> team_search_beams_{};
-  std::vector<BeamMergeWorkspace> team_merge_workspace_{};
-  std::atomic<int> team_tally_[MAX_CORES];
+  // Each entry is allocated and first-touched by that team's pinned leader.
+  std::vector<std::unique_ptr<TeamContext>> team_info_{};
 
   // query data
   uint num_queries_{0};
-  std::atomic<uint> query_counter_{0};
+  std::unique_ptr<std::atomic<uint>> query_counter_{};
   const std::vector<const data_t*>* queries_{};
   std::vector<std::vector<pair_t>>* results_{};
   std::vector<double>* latencies_{};
