@@ -217,6 +217,8 @@ TEST_CASE("Ground truth owns flat IDs and computes recall") {
   CHECK(ground_truth.neighbors_per_query() == 3);
   CHECK(ground_truth.row(0)[2] == 3);
   CHECK(ground_truth.row(1)[0] == 4);
+  CHECK(ground_truth.distance_row(0)[2] == 2.0f);
+  CHECK(ground_truth.distance_row(1)[1] == 1.0f);
 
   const std::vector<std::vector<std::pair<float, uint32_t>>> results = {
       {{0.0f, 1}, {0.1f, 1}, {0.2f, 2}},
@@ -226,6 +228,26 @@ TEST_CASE("Ground truth owns flat IDs and computes recall") {
   CHECK_THROWS_AS(ground_truth.compute_recall(results, 4),
                   std::invalid_argument);
   CHECK_THROWS_AS(ground_truth.row(2), std::out_of_range);
+  CHECK_THROWS_AS(ground_truth.distance_row(2), std::out_of_range);
+}
+
+TEST_CASE("Ground truth accepts estimated neighbors within the kth distance") {
+  TemporaryFile file(".gtbin");
+  write_ground_truth(file.string(), 1, 3, {10, 20, 30},
+                     {1.0f, 2.0f, 3.0f});
+
+  datasets::GroundTruth ground_truth =
+      datasets::GroundTruth::load(file.string());
+
+  const std::vector<std::vector<std::pair<float, uint32_t>>> results = {
+      {{100.0f, 10}, {3.0f, 40}, {3.01f, 50}}};
+  CHECK(ground_truth.compute_recall(results, 3) ==
+        doctest::Approx(2.0 / 3.0));
+
+  const std::vector<std::vector<std::pair<float, uint32_t>>> duplicates = {
+      {{1.0f, 10}, {2.0f, 10}, {3.0f, 40}}};
+  CHECK(ground_truth.compute_recall(duplicates, 3) ==
+        doctest::Approx(2.0 / 3.0));
 }
 
 TEST_CASE("Malformed matrix files are rejected before allocation") {

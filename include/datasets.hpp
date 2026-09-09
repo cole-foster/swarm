@@ -446,8 +446,12 @@ class GroundTruth {
     ground_truth.neighbors_per_query_ =
         static_cast<size_t>(header.dimensions);
     ground_truth.neighbors_.resize(count);
+    ground_truth.distances_.resize(count);
     detail::pread_exact(input.get(), ground_truth.neighbors_.data(), id_bytes,
                         sizeof(detail::MatrixHeader), path);
+    detail::pread_exact(input.get(), ground_truth.distances_.data(),
+                        distance_bytes,
+                        sizeof(detail::MatrixHeader) + id_bytes, path);
     return ground_truth;
   }
 
@@ -457,6 +461,14 @@ class GroundTruth {
                               std::to_string(query_id));
     }
     return neighbors_.data() + query_id * neighbors_per_query_;
+  }
+
+  const float* distance_row(size_t query_id) const {
+    if (query_id >= rows_) {
+      throw std::out_of_range("Ground-truth row is out of range: " +
+                              std::to_string(query_id));
+    }
+    return distances_.data() + query_id * neighbors_per_query_;
   }
 
   size_t rows() const { return rows_; }
@@ -480,19 +492,19 @@ class GroundTruth {
 
     size_t total_hits = 0;
     for (size_t query = 0; query < results.size(); ++query) {
-      std::unordered_set<uint32_t> estimated;
+      const uint32_t* expected = row(query);
+      const float kth_distance = distance_row(query)[k - 1];
+      std::unordered_set<uint32_t> seen;
       const size_t result_count = std::min(k, results[query].size());
       for (size_t i = 0; i < result_count; ++i) {
         const uintmax_t value =
             static_cast<uintmax_t>(results[query][i].second);
-        if (value <= std::numeric_limits<uint32_t>::max()) {
-          estimated.insert(static_cast<uint32_t>(value));
-        }
-      }
+        if (value > std::numeric_limits<uint32_t>::max()) continue;
 
-      const uint32_t* expected = row(query);
-      for (uint32_t candidate : estimated) {
-        if (std::find(expected, expected + k, candidate) != expected + k) {
+        const uint32_t candidate = static_cast<uint32_t>(value);
+        if (!seen.insert(candidate).second) continue;
+        if (std::find(expected, expected + k, candidate) != expected + k ||
+            results[query][i].first <= kth_distance) {
           ++total_hits;
         }
       }
@@ -503,6 +515,7 @@ class GroundTruth {
 
  private:
   std::vector<uint32_t> neighbors_;
+  std::vector<float> distances_;
   size_t rows_{0};
   size_t neighbors_per_query_{0};
 };
