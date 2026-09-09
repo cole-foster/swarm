@@ -4,6 +4,8 @@
  *@author Cole Foster (cole_foster@brown.edu)
  *@brief Loading graphs for use in similarity search
  *@date 2025-12-01
+ *  modified 2026-09-09
+ *  Used codex for adding numa-first-touch capabilities
  *
  *@copyright Copyright (c) 2025
  *
@@ -144,15 +146,12 @@ inline void pread_exact(int fd, void* output, size_t bytes, size_t offset,
   size_t completed = 0;
   while (completed < bytes) {
     const size_t remaining = bytes - completed;
-    const size_t request = std::min(
-        remaining, static_cast<size_t>(std::numeric_limits<ssize_t>::max()));
-    const ssize_t count =
-        ::pread(fd, destination + completed, request,
+    const size_t request = std::min(remaining, static_cast<size_t>(std::numeric_limits<ssize_t>::max()));
+    const ssize_t count = ::pread(fd, destination + completed, request,
                 static_cast<off_t>(offset + completed));
     if (count < 0) {
       if (errno == EINTR) continue;
-      throw std::runtime_error("Failed reading '" + path + "': " +
-                               std::strerror(errno));
+      throw std::runtime_error("Failed reading '" + path + "': " + std::strerror(errno));
     }
     if (count == 0) {
       throw std::runtime_error("Unexpected end of file while reading: " + path);
@@ -169,8 +168,7 @@ inline void pin_current_thread(size_t cpu_id) {
   cpu_set_t cpu_set;
   CPU_ZERO(&cpu_set);
   CPU_SET(cpu_id, &cpu_set);
-  const int error =
-      ::pthread_setaffinity_np(::pthread_self(), sizeof(cpu_set), &cpu_set);
+  const int error = ::pthread_setaffinity_np(::pthread_self(), sizeof(cpu_set), &cpu_set);
   if (error != 0) {
     throw std::runtime_error("Unable to pin graph loader thread " +
                              std::to_string(cpu_id) + " to CPU " +
@@ -202,8 +200,7 @@ inline void parallel_blocks(size_t block_count,
                                : options.num_threads;
   if (requested_threads == 0 || requested_threads > swarm::MAX_CORES ||
       requested_threads > CPU_SETSIZE ||
-      requested_threads >
-          static_cast<size_t>(std::numeric_limits<int>::max())) {
+      requested_threads > static_cast<size_t>(std::numeric_limits<int>::max())) {
     throw std::invalid_argument("Invalid graph loader thread count: " +
                                 std::to_string(requested_threads));
   }
@@ -248,29 +245,22 @@ inline void parallel_blocks(size_t block_count,
   }
 }
 
-inline std::unique_ptr<uint[]> allocate_first_touched(
-    size_t elements, uint value, const GraphLoadOptions& options,
-    const std::string& description) {
-  const size_t bytes =
-      checked_multiply(elements, sizeof(uint), description + " byte count");
+inline std::unique_ptr<uint[]> allocate_first_touched( size_t elements, uint value, const GraphLoadOptions& options, 
+      const std::string& description) {
+  const size_t bytes = checked_multiply(elements, sizeof(uint), description + " byte count");
   std::unique_ptr<uint[]> output;
   try {
     output.reset(new uint[elements]);
   } catch (const std::bad_alloc&) {
-    throw std::runtime_error("Unable to allocate " + std::to_string(bytes) +
-                             " bytes for " + description);
+    throw std::runtime_error("Unable to allocate " + std::to_string(bytes) + " bytes for " + description);
   }
 
-  const size_t elements_per_block =
-      std::max<size_t>(1, options.block_bytes / sizeof(uint));
-  const size_t block_count =
-      elements / elements_per_block +
-      static_cast<size_t>(elements % elements_per_block != 0);
+  const size_t elements_per_block = std::max<size_t>(1, options.block_bytes / sizeof(uint));
+  const size_t block_count = elements / elements_per_block + static_cast<size_t>(elements % elements_per_block != 0);
   parallel_blocks(block_count, options, "first-touch " + description,
                   [&](size_t block) {
                     const size_t begin = block * elements_per_block;
-                    const size_t end =
-                        std::min(elements, begin + elements_per_block);
+                    const size_t end = std::min(elements, begin + elements_per_block);
                     std::fill(output.get() + begin, output.get() + end, value);
                   });
   return output;

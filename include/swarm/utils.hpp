@@ -44,7 +44,6 @@ void load_graph_hnsw(std::string path, index_t*& graph, size_t& num_rows, size_t
 void load_groundtruth(const std::string& filename, size_t& k, std::vector<std::vector<uint32_t>>& neighbors,
                       std::vector<std::vector<float>>& distances);
 
-
 }
 
 }; // namespace swarm

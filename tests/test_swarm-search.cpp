@@ -106,7 +106,6 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
   SwarmSearch searcher(&dataset, &graph);
   searcher.set_start_nodes(0, {0});
   searcher.SP_.k = 3;
-  searcher.SP_.k_top = 3;
   searcher.SP_.beam_width = 8;
   searcher.SP_.max_beam_width = 8;
 
@@ -214,7 +213,6 @@ TEST_CASE("runtime IP dispatch reaches both beam and swarm traversals") {
   SwarmSearch searcher(&dataset, &graph);
   searcher.set_start_nodes(0, {0});
   searcher.SP_.k = 3;
-  searcher.SP_.k_top = 1;
   searcher.SP_.beam_width = n;
   searcher.SP_.max_beam_width = n;
 

@@ -8,7 +8,7 @@ trap 'status=$?; printf "run-parlay.sh failed at line %s (exit status %s)\n" "$L
 # paths
 DATA_DIR="/users/cfoste18/data/cfoste18/datasets/"
 GRAPH_DIR="/users/cfoste18/data/cfoste18/swarm/graphs/"
-RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/9-7/eval/"
+RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/test/"
 LOG_DIR="/users/cfoste18/data/cfoste18/swarm/logs/"
 
 SCRIPT_DIR="/users/cfoste18/data/cfoste18/swarm/swarm/build/scripts/"
@@ -32,7 +32,8 @@ NUM_QUERIES=10000
 K="${2:-10}"
 GRAPH_NAME="VAMANA"
 
-RECALL_VEC=(0.5 0.6 0.7 0.8 0.85 0.90 0.925 0.95 0.96 0.97 0.98 0.99 0.9925 0.995)
+# RECALL_VEC=(0.5 0.6 0.7 0.8 0.85 0.90 0.925 0.95 0.96 0.97 0.98 0.99 0.9925 0.995)
+RECALL_VEC=(0.99)
 WORKERS_VEC=(1 2 3 4 6 8 12 16 24 48)
 TEAM_VEC=(48 24 16 12 8 6 4 3 2 1)
 TALLY_VEC=(0 0 0 0 0 0 0 0 0 0)

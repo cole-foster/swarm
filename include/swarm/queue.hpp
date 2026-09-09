@@ -4,31 +4,29 @@
 ///@brief
 ///@version 0.1
 ///@date 2025-10-24
+/// modified 2026-09-09
+/// Used codex for adding numa-first-touch capabilities
 ///
 ///@copyright Copyright (c) 2025
 ///
 #include <algorithm>
-#include <vector>
-
 #include <swarm/common.hpp>
+#include <vector>
 
 namespace swarm {
 
-// Adapted from AverSearch implementation
+// a single candidate (node id & distance)
 struct Candidate {
   index_t id{0};
   float dist{MAX_FLOAT};
   bool flag{false};
 
   Candidate(index_t id1, float dist1, bool flag1 = false) : id(id1), dist(dist1), flag(flag1) {};
-
   // Sort by distance, breaking ties deterministically by node ID.
   inline bool operator<(const Candidate& x) const { return (dist < x.dist) || (dist == x.dist && id < x.id); }
 };  // class Candidate
 
-///@brief Sorted-vector beam with a cursor for the next unexpanded candidate.
-///
-/// The caller's visited list guarantees that each node is inserted at most once.
+// MARK: Beam
 class SearchBeam {
  private:
   std::vector<Candidate> queue_{};
@@ -42,6 +40,7 @@ class SearchBeam {
     queue_.reserve(max_size_);
   }
 
+  // insert node+distance+flag into queue
   inline bool insert(index_t id, float dist, bool flag = false) {
     if (queue_.size() >= max_size_ && dist >= queue_.back().dist) return false;
 
@@ -60,14 +59,15 @@ class SearchBeam {
     }
     return true;
   }
-
   inline void insert(const Candidate& cand) { insert(cand.id, cand.dist, cand.flag); }
 
+  // return candidate at postition
   inline const Candidate* at(size_t pos) const {
     if (pos >= queue_.size()) return nullptr;
     return &queue_[pos];
   }
 
+  // get next candidate in beam
   inline size_t get_next_and_mark() {
     while (next_ < queue_.size() && queue_[next_].flag) ++next_;
     const size_t position = next_;
@@ -84,15 +84,12 @@ class SearchBeam {
     for (const Candidate& candidate : queue_) pairs.emplace_back(candidate.dist, candidate.id);
     return pairs;
   }
-
   inline size_t size() const { return queue_.size(); }
   inline bool empty() const { return queue_.empty(); }
-
   inline void clear() {
     queue_.clear();
     next_ = 0;
   }
-
   inline void resize(size_t max_size) {
     max_size_ = max_size;
     if (max_size_ < queue_.size()) {
@@ -101,7 +98,6 @@ class SearchBeam {
     if (max_size_ > queue_.capacity()) queue_.reserve(max_size_);
     if (next_ > queue_.size()) next_ = queue_.size();
   }
-
   inline void reset_marks() {
     for (Candidate& candidate : queue_) candidate.flag = false;
     next_ = 0;

@@ -3,9 +3,7 @@
 ///@brief
 ///@version 0.1
 ///@date 2025-10-27
-///
-///@copyright Copyright (c) 2025
-///
+///   last updated: 2026-09-09
 ///
 
 #include <pthread.h>
@@ -22,27 +20,25 @@
 
 namespace swarm {
 
-// declare the three classes for references
 struct ThreadContext;
 struct TeamContext;
 struct ThreadPool;
 class SwarmSearch;
 
-// MARK: CONTEXT
+
+// MARK: THREAD CXT
 // Per-thread struct to hold data, persistent across searches
 struct ThreadContext {
-  const SwarmSearch* searcher_{nullptr};         // non-owning
-  ThreadPool* thread_pool_{nullptr};  // non-owning
+  const SwarmSearch* searcher_{nullptr};  // non-owning
+  ThreadPool* thread_pool_{nullptr};      // non-owning
+
   // per-thread variables
   size_t thread_id_{0};
   size_t team_id_{0};
-  SearchBeam search_beam_{};
+  SearchBeam search_beam_{}; // the beam
 
-  ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool,
-                size_t thread_id, size_t team_id,
+  ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool, size_t thread_id, size_t team_id,
                 size_t initial_beam_capacity);
-
-  // Contexts are non-copyable, but movable so the context vector can reserve storage.
   ThreadContext(const ThreadContext&) = delete;
   ThreadContext& operator=(const ThreadContext&) = delete;
   ThreadContext(ThreadContext&&) noexcept = default;
@@ -50,8 +46,13 @@ struct ThreadContext {
 
 };  // struct ThreadContext
 
-// Shared state for one team, allocated and initialized by its pinned leader.
+
+
+// MARK: TEAM CXT
+// Shared state for single team, allocated and initialized by leader
 struct TeamContext {
+
+  // per team variables
   pthread_barrier_t barrier_{};
   AtomicVisitedBitset visited_;
   std::atomic<uint> query_id_{0};
@@ -59,27 +60,27 @@ struct TeamContext {
   SearchBeamViews search_beams_{};
   BeamMergeWorkspace merge_workspace_{};
 
-  TeamContext(size_t dataset_size, size_t num_threads,
-              uint initial_query_id, size_t result_capacity);
+  TeamContext(size_t dataset_size, size_t num_threads, uint initial_query_id, size_t result_capacity);
   ~TeamContext();
-
   TeamContext(const TeamContext&) = delete;
   TeamContext& operator=(const TeamContext&) = delete;
   TeamContext(TeamContext&&) = delete;
   TeamContext& operator=(TeamContext&&) = delete;
 };
 
+
+
 // MARK: POOL
-// Thread pool, each thread can handle a beam search for a query (in parallel)
+// Thread pool, allocating all threads and organizing into teams
 struct ThreadPool {
-  const SwarmSearch* searcher_{nullptr};  // non-owning, cannot be changed
+  const SwarmSearch* searcher_{nullptr};  // non-owning
 
   ThreadPool() = delete;
   ThreadPool(const SwarmSearch* searcher, size_t num_threads_per_team, size_t num_teams);
   ~ThreadPool();
 
   // worker function signature for pthread entry points
-  using worker_fn_t = void* (*)(void*);
+  using worker_fn_t = void* (*)(void*); // the thread function to call
   void search(const std::vector<const data_t*>& queries, worker_fn_t worker_fn,
               std::vector<std::vector<pair_t>>& results, std::vector<double>& latencies);
 
@@ -89,8 +90,6 @@ struct ThreadPool {
   size_t num_teams_{0};
   std::vector<pthread_t> threads_{};
   std::vector<std::unique_ptr<ThreadContext>> thread_info_{};
-
-  // Each entry is allocated and first-touched by that team's pinned leader.
   std::vector<std::unique_ptr<TeamContext>> team_info_{};
 
   // query data
@@ -99,29 +98,23 @@ struct ThreadPool {
   const std::vector<const data_t*>* queries_{};
   std::vector<std::vector<pair_t>>* results_{};
   std::vector<double>* latencies_{};
-
 };  // struct ThreadPool
 
 
-// MARK: PARAMS
-/**
- * @brief Set search-time parameters for swarm search
- * 
-*/
+
+// MARK: SEARCH PARAMS
 struct SwarmSearchParams {
 
   /* full graph params */
-  size_t k {1};
-  size_t beam_width {4};
-  size_t max_beam_width {4};
-  size_t max_steps {10000};
-  size_t max_neighbors {0};
-  size_t max_tally {0}; 
+  size_t k{1};
+  size_t beam_width{4};
+  size_t max_beam_width{4};
+  size_t max_steps{10000};
+  size_t max_neighbors{0};
+  size_t max_tally{0};
 
-  /* initial beam params */
-  size_t k_top {1};
+};  // struct SwarmSearchParams
 
-}; // struct SwarmSearchParams
 
 
 
@@ -133,46 +126,34 @@ class SwarmSearch {
   SwarmSearch(const Dataset* dataset, const Graph* graph);
   ~SwarmSearch();
 
-  // multithreading
-  void spawn_threads(size_t num_workers_per_team, size_t num_teams);
-  void kill_threads();
+  // search params
+  SwarmSearchParams SP_;
+  inline void set_search_params(SwarmSearchParams& params) { SP_ = params; }
+  inline const SwarmSearchParams& get_search_params() const { return SP_; }
+
+  // Beam Search
   void spawn_beam_threads(size_t num_teams);
   void kill_beam_threads();
-
-  // search functions
   void search_beam(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
-              std::vector<double>& latencies);
+                   std::vector<double>& latencies);
+  template <DistanceType Metric>
+  void beam_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes, SearchBeam& beam,
+                       TagArray& visited_list, size_t& local_distances, size_t& local_hops) const;
+  template <DistanceType Metric>
+  void internal_beam_search(const data_t* query, SearchBeam& beam, TagArray& visited_list, size_t& local_distances,
+                            size_t& local_hops) const;
+
+  // Swarm Search
+  void spawn_threads(size_t num_workers_per_team, size_t num_teams);
+  void kill_threads();
   void search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
               std::vector<double>& latencies);
-
-  // PRIVATE --> INTERNAL SEARCH FUNCS
-
-  /* init the beam with the given start nodes */
   template <DistanceType Metric>
-  void beam_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
-                       SearchBeam& beam, TagArray& visited_list,
-                       size_t& local_distances, size_t& local_hops) const;
-  template <DistanceType Metric>
-  void swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
-                        SearchBeam& beam) const;
+  void swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes, SearchBeam& beam) const;
   bool check_termination_(size_t beam_position) const;
   bool check_termination_(size_t beam_position, std::atomic<int>& tally, bool& flag_tallied) const;
-
-  /* graph traversal */
   template <DistanceType Metric>
-  void internal_beam_search(const data_t* query, SearchBeam& beam, TagArray& visited_list,
-                            size_t& local_distances, size_t& local_hops) const;
-  template <DistanceType Metric>
-  void swarm_search_visited_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const;
-
-
-  SwarmSearchParams SP_;
-  inline void set_search_params(SwarmSearchParams& params) { 
-    SP_ = params; 
-  }
-  inline const SwarmSearchParams& get_search_params() const { 
-    return SP_;
-  }
+  void internal_swarm_search_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const;
 
   // getters
   inline size_t get_dataset_size() const { return dataset_size_; }
@@ -198,8 +179,7 @@ class SwarmSearch {
   }
 
   template <DistanceType Metric>
-  void search_beam_impl_(const std::vector<const data_t*>& queries,
-                         std::vector<std::vector<pair_t>>& results,
+  void search_beam_impl_(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                          std::vector<double>& latencies);
 
   /* graph */
@@ -220,7 +200,6 @@ class SwarmSearch {
   std::vector<std::unique_ptr<SearchBeam>> beam_search_queues_{};
 
 };  // class SwarmSearch
-
 
 /* declaring the main thread functions for pthread */
 template <DistanceType Metric>

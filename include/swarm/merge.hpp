@@ -19,7 +19,6 @@ struct BeamMergeWorkspace {
   std::vector<BeamMergeCursor> heap{};
   std::unordered_set<index_t> seen{};
 };
-
 using SearchBeamViews = std::vector<const SearchBeam*>;
 
 void merge_search_beams(const SearchBeamViews& beams, size_t max_results,

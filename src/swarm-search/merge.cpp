@@ -3,8 +3,9 @@
 #include <algorithm>
 
 namespace swarm {
-namespace {
 
+
+namespace {
 size_t total_candidates(const SearchBeamViews& beams) {
   size_t total = 0;
   for (const SearchBeam* beam : beams) total += beam->size();
@@ -19,9 +20,11 @@ void prepare_unique_output(size_t total, size_t max_results, BeamMergeWorkspace&
   results.clear();
   results.reserve(output_capacity);
 }
-
 }  // namespace
 
+
+// merge the beams into a single one
+// kway sort: since beams are sorted, only consider the leading elements in each beam at each step
 void merge_search_beams(const SearchBeamViews& beams, size_t max_results,
                         BeamMergeWorkspace& workspace, std::vector<pair_t>& results) {
   workspace.heap.clear();
@@ -29,6 +32,7 @@ void merge_search_beams(const SearchBeamViews& beams, size_t max_results,
   results.clear();
   if (max_results == 0 || beams.empty()) return;
 
+  // single worker merge: just ensure uniqueness
   if (beams.size() == 1) {
     const SearchBeam& beam = *beams.front();
     results.reserve(std::min(beam.size(), max_results));
@@ -44,6 +48,7 @@ void merge_search_beams(const SearchBeamViews& beams, size_t max_results,
     return;
   }
 
+  // prepare the output
   const size_t total = total_candidates(beams);
   prepare_unique_output(total, max_results, workspace, results);
   workspace.heap.reserve(beams.size());
@@ -56,9 +61,9 @@ void merge_search_beams(const SearchBeamViews& beams, size_t max_results,
     return lhs.beam > rhs.beam;
   };
 
-  for (size_t beam = 0; beam < beams.size(); ++beam) {
-    if (!beams[beam]->empty()) {
-      workspace.heap.push_back({beam, 0});
+  for (size_t b = 0; b < beams.size(); ++b) {
+    if (!beams[b]->empty()) {
+      workspace.heap.push_back({b, 0});
     }
   }
   std::make_heap(workspace.heap.begin(), workspace.heap.end(), farther);
