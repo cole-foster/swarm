@@ -37,8 +37,7 @@ struct ThreadContext {
   size_t team_id_{0};
   SearchBeam search_beam_{}; // the beam
 
-  ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool, size_t thread_id, size_t team_id,
-                size_t initial_beam_capacity);
+  ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool, size_t thread_id, size_t team_id);
   ThreadContext(const ThreadContext&) = delete;
   ThreadContext& operator=(const ThreadContext&) = delete;
   ThreadContext(ThreadContext&&) noexcept = default;
@@ -107,6 +106,7 @@ struct SwarmSearchParams {
   /* full graph params */
   size_t k{1};
   size_t beam_width{4};
+  float gamma{MAX_FLOAT};
   size_t max_steps{10000};
   size_t max_neighbors{0};
 

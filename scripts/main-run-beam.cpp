@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <fstream>
 #include <vector>
 #include <CLI11.hpp>
@@ -92,7 +93,7 @@ int main(int argc, char** argv) {
   std::string space_name = "";
   app.add_option("--space", space_name, "distance space: l2 or ip")->required();
   std::vector<double> vec_target_recall = {0.95};
-  app.add_option("-a,--recall", vec_target_recall, "target recall, tuning beam width");
+  app.add_option("-a,--recall", vec_target_recall, "target recall for active parameter tuning");
   std::string graph_name = "";
   app.add_option("--gn", graph_name, "type of graph to load, e.g., VAMANA or HNSW")->required();
   std::string graph_path = "";
@@ -105,6 +106,12 @@ int main(int argc, char** argv) {
   app.add_option("-b", start_beam_width, "starting beam_width, Use for tuning to target recall");
   std::vector<size_t> vec_beam_width = {};
   app.add_option("--vec_b", vec_beam_width, "beam width to test. Non-empty avoids optimization.");
+  float gamma = MAX_FLOAT;
+  CLI::Option* gamma_option = app.add_option(
+      "-g,--gamma", gamma,
+      "initial adaptive gamma; doubled as needed before binary search");
+  std::vector<float> vec_gamma = {};
+  app.add_option("--vec_g", vec_gamma, "adaptive gamma values to sweep");
   CLI11_PARSE(app, argc, argv);
 
   if (k == 0) {
@@ -114,6 +121,33 @@ int main(int argc, char** argv) {
   if (num_teams == 0) {
     fprintf(stderr, "--num_teams must be greater than zero\n");
     return 2;
+  }
+  if (gamma_option->count() > 0 && !vec_gamma.empty()) {
+    fprintf(stderr, "--gamma and --vec_g are mutually exclusive\n");
+    return 2;
+  }
+  if ((gamma_option->count() > 0 || !vec_gamma.empty()) && !vec_beam_width.empty()) {
+    fprintf(stderr, "adaptive gamma cannot be combined with --vec_b because adaptive search ignores beam width\n");
+    return 2;
+  }
+  auto valid_gamma = [](float value) {
+    return std::isfinite(value) && value >= 0.0f && value <= 1.0f;
+  };
+  if (gamma_option->count() > 0 && !valid_gamma(gamma)) {
+    fprintf(stderr, "--gamma must be a finite value in [0, 1]\n");
+    return 2;
+  }
+  if (gamma_option->count() > 0 && gamma == 0.0f &&
+      std::any_of(vec_target_recall.begin(), vec_target_recall.end(),
+                  [](double recall) { return recall > 0.0; })) {
+    fprintf(stderr, "--gamma must be greater than zero when optimizing recall\n");
+    return 2;
+  }
+  for (float value : vec_gamma) {
+    if (!valid_gamma(value)) {
+      fprintf(stderr, "--vec_g values must be finite and in [0, 1]\n");
+      return 2;
+    }
   }
 
   datasets::DataType data_type = datasets::DataType::Float;
@@ -200,9 +234,8 @@ int main(int argc, char** argv) {
 
   // MARK: EVAL
   /* setup the evaluation lambda function */
-  auto eval_recall = [&engine](size_t beam_width) {
+  auto run_search = [&engine]() {
     engine.reset();
-    engine.SP->beam_width = beam_width;
 
     /* prep the queries */
     std::vector<const float*> queries = engine.queries->row_pointers();
@@ -228,6 +261,15 @@ int main(int argc, char** argv) {
     engine.ave_distances = double(engine.searcher->metrics_distance_computations_.load()) / double(engine.num_queries);
     return engine.ave_recall; // returning recall
   };
+  auto eval_beam_width = [&engine, &run_search](size_t beam_width) {
+    engine.SP->beam_width = beam_width;
+    engine.SP->gamma = MAX_FLOAT;
+    return run_search();
+  };
+  auto eval_gamma = [&engine, &run_search](float gamma_value) {
+    engine.SP->gamma = gamma_value;
+    return run_search();
+  };
 
   // MARK: RUN
   printf("Graph: %s\n", graph_path.c_str());
@@ -236,41 +278,80 @@ int main(int argc, char** argv) {
   /* Prepare one results file for all target recall values. */
   std::string graph_path_name = helper::filename_stem(graph_path);
   helper::Results results(dataset_name, k, 0.0, graph_path_name, method_name, "", true);
+  const bool adaptive_mode = gamma_option->count() > 0 || !vec_gamma.empty();
+  results.search_parameter_name = adaptive_mode ? "gamma" : "beam_width";
   auto header_str = results.init_results_file(out_directory);
   printf("%s\n", header_str.c_str());
   fflush(stdout);
+
+  auto save_current_results = [&]() {
+    results.latencies = engine.vec_latencies;
+    results.compute_latency_percentiles();
+    results.ave_recall = engine.ave_recall;
+    results.throughput = engine.throughput;
+    results.ave_distances = engine.ave_distances;
+    results.ave_hops = engine.ave_hops;
+    results.search_parameter_value = engine.SP->gamma == MAX_FLOAT
+                                         ? static_cast<double>(engine.SP->beam_width)
+                                         : static_cast<double>(engine.SP->gamma);
+
+    std::string search_params_id = std::string(method_name)
+                  + "-t-" + std::to_string(engine.num_teams);
+    if (engine.SP->gamma == MAX_FLOAT) {
+      search_params_id += "-b-" + std::to_string(engine.SP->beam_width);
+    } else {
+      search_params_id += "-g-" + std::to_string(engine.SP->gamma);
+    }
+    auto row_str = results.save_results_row(search_params_id);
+    printf("%s\n", row_str.c_str());
+    fflush(stdout);
+  };
 
   /* prep the results saver */
   size_t beam_width = start_beam_width;
   for (auto target_recall : vec_target_recall) {
     printf("Target Recall: %.4f\n", target_recall);
+    results.target_recall = target_recall;
+
+    if (!vec_gamma.empty()) {
+      for (size_t index = 0; index < vec_gamma.size(); ++index) {
+        if (index == 0) {
+          for (int warmup = 0; warmup < 3; ++warmup) eval_gamma(vec_gamma[index]);
+        }
+        eval_gamma(vec_gamma[index]);
+        save_current_results();
+      }
+      continue;
+    }
+
+    if (gamma_option->count() > 0) {
+      if (target_recall > 0.0) {
+        helper::optimize_gamma(eval_gamma, target_recall, gamma);
+      } else {
+        eval_gamma(gamma);
+        printf("Selected gamma: %.6f, Recall: %.6f\n", engine.SP->gamma,
+               engine.ave_recall);
+      }
+      // An unreachable target leaves the measured state at gamma 1.0, so the
+      // boundary result is still recorded in the output file.
+      save_current_results();
+      continue;
+    }
+
+    engine.SP->gamma = MAX_FLOAT;
 
     /* optimization process */
     if (vec_beam_width.size() == 0) {
 
       /* perform optimization to hit the desired recall threshold */
       if (target_recall > 0) {
-        beam_width = helper::optimize_V(eval_recall, target_recall, beam_width, 1, 10000);
+        beam_width = helper::optimize_V(eval_beam_width, target_recall, beam_width, 1, 10000);
       }
 
       /* eval again */
-      eval_recall(beam_width);
+      eval_beam_width(beam_width);
 
-      // copying to results struct
-      results.latencies = engine.vec_latencies;
-      results.compute_latency_percentiles();
-      results.ave_recall = engine.ave_recall;
-      results.throughput = engine.throughput;
-      results.ave_distances = engine.ave_distances;
-      results.ave_hops = engine.ave_hops;
-
-      // making unique search identifier
-      std::string search_params_id = std::string(method_name)
-                  + "-t-" + std::to_string(engine.num_teams)
-                  + "-b-" + std::to_string(engine.SP->beam_width);
-      auto row_str = results.save_results_row(search_params_id);
-      printf("%s\n", row_str.c_str());
-      fflush(stdout);
+      save_current_results();
 
     /* just running for the beam widths */
     } else {
@@ -278,28 +359,14 @@ int main(int argc, char** argv) {
       /* run a few test runs */
       size_t beam_width = vec_beam_width[0];
       for (int ii = 0; ii < 3; ii++) {
-        eval_recall(beam_width);
+        eval_beam_width(beam_width);
       }
 
       /* run for all beam width values */
       for (size_t beam_width : vec_beam_width) {
-        eval_recall(beam_width);
+        eval_beam_width(beam_width);
 
-        // copying to results struct
-        results.latencies = engine.vec_latencies;
-        results.compute_latency_percentiles();
-        results.ave_recall = engine.ave_recall;
-        results.throughput = engine.throughput;
-        results.ave_distances = engine.ave_distances;
-        results.ave_hops = engine.ave_hops;
-
-        // making unique search identifier
-        std::string search_params_id = std::string(method_name)
-                    + "-t-" + std::to_string(engine.num_teams)
-                    + "-b-" + std::to_string(engine.SP->beam_width);
-        auto row_str = results.save_results_row(search_params_id);
-        printf("%s\n", row_str.c_str());
-        fflush(stdout);
+        save_current_results();
 
         if (engine.ave_recall > target_recall) {
           break;

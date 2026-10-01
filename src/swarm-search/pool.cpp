@@ -68,7 +68,6 @@ struct InitializationState {
 struct WorkerInitializationTask {
   ThreadPool* pool;
   size_t global_thread_id;
-  size_t initial_beam_capacity;
   InitializationState* state;
   size_t global_cpu_id;
 };
@@ -79,7 +78,7 @@ void* initialize_worker_context(void* raw_task) noexcept {
     const size_t team_id = task.global_thread_id / task.pool->num_threads_per_team_;
     const size_t thread_id = task.global_thread_id % task.pool->num_threads_per_team_;
     task.pool->thread_info_[task.global_thread_id] = std::make_unique<ThreadContext> (
-            task.pool->searcher_, task.pool, thread_id, team_id, task.initial_beam_capacity);
+            task.pool->searcher_, task.pool, thread_id, team_id);
   } catch (const std::exception& error) {
     task.state->record(error.what());
   } catch (...) {
@@ -179,12 +178,11 @@ void* launch_worker(void* raw_task) {
 
 // MARK: CONTEXT
 ThreadContext::ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool, size_t thread_id,
-                             size_t team_id, size_t initial_beam_capacity)
+                             size_t team_id)
     : searcher_(searcher),
       thread_pool_(thread_pool),
       thread_id_(thread_id),
-      team_id_(team_id),
-      search_beam_(initial_beam_capacity) {}
+      team_id_(team_id) {}
 
 TeamContext::TeamContext(size_t dataset_size, size_t num_threads, uint initial_query_id, size_t result_capacity)
     : visited_(dataset_size),
@@ -224,13 +222,12 @@ ThreadPool::ThreadPool(const SwarmSearch* searcher, size_t num_threads_per_team,
   team_info_.resize(num_teams_);
 
   const SwarmSearchParams& params = searcher_->get_search_params();
-  const size_t initial_beam_capacity = std::max<size_t>({1, params.k, params.beam_width});
 
   InitializationState worker_state;
   std::vector<WorkerInitializationTask> worker_tasks;
   worker_tasks.reserve(num_threads_);
   for (size_t global_thread_id = 0; global_thread_id < num_threads_; ++global_thread_id) {
-    worker_tasks.push_back({this, global_thread_id, initial_beam_capacity, &worker_state, global_thread_id});
+    worker_tasks.push_back({this, global_thread_id, &worker_state, global_thread_id});
   }
   run_initialization_phase(worker_tasks, initialize_worker_context, "worker contexts");
 

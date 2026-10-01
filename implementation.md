@@ -79,15 +79,15 @@ after allocation.
 
 1. One short-lived initialization thread is created for every future search
    worker. Global worker `i` runs on CPU `i` and constructs its own
-   `ThreadContext`, including its reusable `SearchBeam` and reserved candidate
-   storage.
+   `ThreadContext`, including its reusable `SearchBeam`. Candidate storage grows
+   on demand and is retained by the vector across later queries.
 2. One short-lived initialization thread is created for every team. It runs on
    that team's leader CPU, `team_id * workers_per_team`, and constructs the
    `TeamContext` used by the team.
 
 The leader-owned `TeamContext` includes the barrier, `AtomicVisitedBitset`,
-query ID, termination tally, views of the workers' beams, and reusable merge
-workspace. Team zero's leader also creates the global atomic query counter.
+query ID, views of the workers' beams, and reusable merge workspace. Team
+zero's leader also creates the global atomic query counter.
 Consequently, a node-local team gets leader-local team state while every
 worker's private beam is first-touched on that worker's CPU.
 
@@ -143,8 +143,11 @@ should be set for deterministic affinity.
 ## Worker queue
 
 Every worker context owns a reusable `SearchBeam`, sorted by increasing
-`(distance, node ID)`. Insertion uses `lower_bound` and vector insertion while
-maintaining the beam-size limit. Storage is retained across queries.
+`(distance, node ID)`. Insertion uses `lower_bound` and vector insertion. The
+queue itself has no fixed capacity and its constructors do not reserve storage.
+Fixed-width search uses an explicitly bounded insertion operation, while
+adaptive search inserts without a size limit and bounds the queue by distance.
+Storage acquired during a query is retained across later queries.
 
 `SearchBeam` maintains a cursor to the nearest unexpanded candidate.
 `get_next_and_mark()` advances that cursor instead of rescanning the beam from
@@ -160,15 +163,43 @@ scan performed best and is used by both search paths.
 ## Graph traversal
 
 At the start of a query, each worker initializes its beam from its assigned
-start nodes. It repeatedly takes the nearest unexpanded candidate, checks the
-beam-width and optional team-tally termination conditions, and reads the node's
-adjacency list. For each neighbor successfully claimed in the shared visited
-list, the worker computes its distance and attempts to insert it into its local
-beam.
+start nodes. With the default `gamma == MAX_FLOAT`, it repeatedly takes the
+nearest unexpanded candidate, stops at `beam_width`, and uses bounded insertion
+to retain at most `max(k, beam_width)` candidates.
+
+Any finite, nonnegative gamma selects adaptive termination instead. After
+taking the nearest unexpanded candidate, a worker reads the kth candidate
+distance `d_k` and defines `threshold = (1 + gamma) * d_k`. If fewer than `k`
+candidates exist, the kth distance is `MAX_FLOAT`, allowing the search to keep
+filling the beam. A current candidate beyond the threshold terminates the
+worker. Otherwise the queue is pruned, only neighbors within the threshold are
+inserted, and an insertion that lowers `d_k` immediately tightens the threshold
+and prunes the queue again. Beam width does not participate in this mode.
+
+For each neighbor successfully claimed in the shared visited list, the worker
+computes its distance before applying the active insertion rule.
 
 Workers do not lock their queues or exchange candidates during traversal.
-Cooperation occurs through the shared visited list and optional atomic tally.
-Each worker reduces its queue to `k` candidates before the final team merge.
+Cooperation occurs through the shared visited list. Each worker reduces its
+queue to `k` candidates before the final team merge.
+
+## Search-parameter optimization
+
+The evaluation executables optimize the parameter associated with the active
+termination mode. Standard search retains the integer beam-width optimizer.
+Adaptive search uses gamma instead. It evaluates gamma 0 and the user-supplied
+initial probe. When the probe is infeasible, it repeatedly doubles gamma,
+capped at 1, until it finds a feasible upper bound. This avoids evaluating an
+expensive gamma of 1 unless smaller probes cannot meet the target. It then
+binary-searches the bracket and evaluates recall at each midpoint. A midpoint
+meeting the target becomes the upper bound; otherwise it becomes the lower
+bound. Search stops when the interval width is at most `0.001` and returns the
+feasible upper bound. If gamma 0 is already feasible it is returned immediately.
+If gamma 1 is reached and remains infeasible, the target is reported as
+unreachable.
+
+Benchmark CSVs therefore have one mode-specific parameter column:
+`beam_width` for standard termination or `gamma` for adaptive termination.
 
 ## Merge
 

@@ -43,6 +43,12 @@ TEAM_VEC=(48 24 16 12 8 6 4 3 2 1)
 # WORKERS_VEC=(1 2 3 4 6 8 16 24)
 # TEAM_VEC=(24 12 8 6 4 3 2 1)
 START_BEAM_WIDTH=4
+# Values in (0, 1] enable adaptive tuning and serve as the initial probe. The
+# optimizer doubles this value only when needed; target recall 0 uses it
+# directly. Leave empty to use the fixed beam-width recall tuner.
+GAMMA=""
+# GAMMA="0.2"
+
 
 # Leave empty to optimize beam width for RECALL_VEC. When populated, this must
 # contain one beam width for each corresponding WORKERS_VEC/TEAM_VEC entry.
@@ -135,6 +141,9 @@ SEARCH_ARGS=(
 
 if (( ${#BEAM_VEC[@]} > 0 )); then
   SEARCH_ARGS+=(--vec_b "${BEAM_VEC[@]}")
+fi
+if [[ -n "$GAMMA" ]]; then
+  SEARCH_ARGS+=(--gamma "$GAMMA")
 fi
 
 # MARK: RUN

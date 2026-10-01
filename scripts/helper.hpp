@@ -4,12 +4,15 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <limits>
+#include <optional>
 #include <sstream>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <vector>
 #include <chrono>
+#include <cstdio>
 
 namespace helper {
 
@@ -29,6 +32,8 @@ struct Results {
   std::string search_name = "";
   std::string file_path = "";
   size_t threads_per_query = 1;
+  std::string search_parameter_name = "beam_width";
+  double search_parameter_value = 0.0;
 
   Results() {};
   Results(const std::string& dataset_name1, size_t k1, double target_recall1, const std::string& index_name1, 
@@ -114,6 +119,7 @@ struct Results {
     std::ofstream out(file_path, std::ios::out);
     if (!out.is_open()) throw std::runtime_error("results init path not working");
     std::string header = std::string("Dataset, T, k, target_recall, index, search, search_params_id,threads_per_query,")
+                + search_parameter_name + ","
                 + std::string("recall, throughput, distances, hops, latency, ")
                 + std::string("latency_1; latency_5; latency_10; latency_25; latency_50; latency_75; latency_90; latency_95; latency_99");
     out << header << "\n";
@@ -128,7 +134,8 @@ struct Results {
     oss << dataset_name << "," << latencies.size() << "," << k << ","
         << std::fixed << std::setprecision(6) << target_recall << "," 
         << index_name << "," << search_name << "," << search_params_id << ","
-        << threads_per_query << "," << ave_recall << "," << throughput << ","
+        << threads_per_query << "," << search_parameter_value << ","
+        << ave_recall << "," << throughput << ","
         << ave_distances << "," << ave_hops << ","
         << latency_50 << "," 
         << latency_1 << ";" << latency_5 << ";" << latency_10 << ";" 
@@ -150,7 +157,8 @@ struct Results {
     oss << dataset_name << "," << latencies.size() << "," << k << ","
         << std::fixed << std::setprecision(6) << target_recall << "," 
         << index_name << "," << search_name << "," << search_params_id << ","
-        << threads_per_query << "," << ave_recall << "," << throughput << ","
+        << threads_per_query << "," << search_parameter_value << ","
+        << ave_recall << "," << throughput << ","
         << ave_distances << "," << ave_hops << ","
         << latency_50 << "," 
         << latency_1 << ";" << latency_5 << ";" << latency_10 << ";" 
@@ -253,6 +261,77 @@ size_t optimize_V(EvalRecall eval_recall, double target_recall, size_t V, size_t
   }
 
   return best_V;
+}
+
+struct GammaOptimizationResult {
+  float gamma{0.0f};
+  double recall{0.0};
+};
+
+// Find the smallest known gamma in [0, 1] whose recall meets the target.
+template <class EvalRecall>
+std::optional<GammaOptimizationResult> optimize_gamma(
+    EvalRecall eval_recall, double target_recall, float initial_gamma,
+    float tolerance = 0.001f) {
+  if (!(tolerance > 0.0f)) {
+    throw std::invalid_argument("gamma tolerance must be greater than zero");
+  }
+  if (!(initial_gamma > 0.0f && initial_gamma <= 1.0f)) {
+    throw std::invalid_argument("initial gamma must be in (0, 1]");
+  }
+
+  float last_gamma = std::numeric_limits<float>::quiet_NaN();
+  double last_recall = 0.0;
+  auto evaluate = [&](float gamma) {
+    last_gamma = gamma;
+    last_recall = eval_recall(gamma);
+    std::printf("Gamma: %.6f, Recall: %.6f\n", gamma, last_recall);
+    std::fflush(stdout);
+    return last_recall;
+  };
+
+  float lower_bound = 0.0f;
+  const double recall_at_zero = evaluate(lower_bound);
+  if (recall_at_zero >= target_recall) {
+    std::printf("Selected gamma: %.6f, Recall: %.6f\n", lower_bound,
+                recall_at_zero);
+    std::fflush(stdout);
+    return GammaOptimizationResult{lower_bound, recall_at_zero};
+  }
+
+  float upper_bound = initial_gamma;
+  double upper_recall = evaluate(upper_bound);
+  while (upper_recall < target_recall && upper_bound < 1.0f) {
+    lower_bound = upper_bound;
+    upper_bound = std::min(1.0f, upper_bound * 2.0f);
+    upper_recall = evaluate(upper_bound);
+  }
+
+  if (upper_recall < target_recall) {
+    std::fprintf(stderr,
+                 "Target recall %.6f is unreachable for gamma in [0.000000, 1.000000]; "
+                 "recall at gamma 1.000000 is %.6f\n",
+                 target_recall, upper_recall);
+    return std::nullopt;
+  }
+
+  while (upper_bound - lower_bound > tolerance) {
+    const float midpoint = lower_bound + (upper_bound - lower_bound) / 2.0f;
+    const double midpoint_recall = evaluate(midpoint);
+    if (midpoint_recall >= target_recall) {
+      upper_bound = midpoint;
+      upper_recall = midpoint_recall;
+    } else {
+      lower_bound = midpoint;
+    }
+  }
+
+  // Leave the caller's measured search state at the selected feasible gamma.
+  if (last_gamma != upper_bound) upper_recall = evaluate(upper_bound);
+  std::printf("Selected gamma: %.6f, Recall: %.6f\n", upper_bound,
+              upper_recall);
+  std::fflush(stdout);
+  return GammaOptimizationResult{upper_bound, upper_recall};
 }
 
 };  // namespace helper

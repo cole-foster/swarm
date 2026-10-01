@@ -12,7 +12,7 @@ using namespace swarm;
 namespace {
 
 SearchBeam make_beam(std::initializer_list<Candidate> candidates) {
-  SearchBeam beam(std::max<size_t>(1, candidates.size()));
+  SearchBeam beam;
   for (const Candidate& candidate : candidates) beam.insert(candidate);
   return beam;
 }
@@ -47,7 +47,7 @@ TEST_CASE("Beam merge explicitly deduplicates IDs") {
   // vary it here to verify that global ordering retains the better occurrence.
   SearchBeam first = make_beam({Candidate(7, 5.0f), Candidate(8, 8.0f)});
   SearchBeam second = make_beam({Candidate(7, 1.0f), Candidate(9, 3.0f)});
-  SearchBeam empty(1);
+  SearchBeam empty;
   const SearchBeamViews beams = {&first, &empty, &second};
   const std::vector<pair_t> expected = {{1.0f, 7}, {3.0f, 9}, {8.0f, 8}};
 
@@ -86,8 +86,8 @@ TEST_CASE("Single-beam merge remains sorted and unique") {
 }
 
 TEST_CASE("Beam merges handle no candidates") {
-  SearchBeam first(1);
-  SearchBeam second(1);
+  SearchBeam first;
+  SearchBeam second;
   const SearchBeamViews beams = {&first, &second};
 
   BeamMergeWorkspace workspace;

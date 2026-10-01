@@ -9,6 +9,7 @@
 ///
 
 #include <chrono>
+#include <cmath>
 #include <limits>
 #include <omp.h>
 #include <swarm/swarm-search.hpp>
@@ -37,8 +38,7 @@ void SwarmSearch::spawn_beam_threads(size_t num_teams) {
   {
     const size_t team_id = static_cast<size_t>(omp_get_thread_num());
     beam_visited_lists_[team_id] = std::make_unique<TagArray>(dataset_size_);
-    beam_search_queues_[team_id] = std::make_unique<SearchBeam>(
-        std::max<size_t>(1, std::max(SP_.k, SP_.beam_width)));
+    beam_search_queues_[team_id] = std::make_unique<SearchBeam>();
   }
 
   for (size_t team_id = 0; team_id < num_beam_teams_; ++team_id) {
@@ -63,6 +63,10 @@ void SwarmSearch::search_beam(const std::vector<const data_t*>& queries, std::ve
   if (num_beam_teams_ == 0 || beam_visited_lists_.size() != num_beam_teams_ ||
       beam_search_queues_.size() != num_beam_teams_) {
     throw std::runtime_error("ERROR: Beam search threads not initialized");
+  }
+  if (SP_.k == 0) throw std::invalid_argument("Search k must be greater than zero");
+  if (SP_.gamma != MAX_FLOAT && (!std::isfinite(SP_.gamma) || SP_.gamma < 0.0f)) {
+    throw std::invalid_argument("Adaptive search gamma must be finite and nonnegative");
   }
 
   switch (dataset_->get_distance_type()) {
@@ -131,11 +135,17 @@ void SwarmSearch::beam_init_beam_(const data_t* query, const std::vector<index_t
                                   size_t& local_distances, size_t& local_hops) const {
   visited_list.reset();
   beam.clear();
-  beam.resize(std::max<size_t>(1, std::max(SP_.k, SP_.beam_width)));
+  const bool adaptive = SP_.gamma != MAX_FLOAT;
+  const size_t fixed_beam_size = std::max(SP_.k, SP_.beam_width);
 
   for (const index_t start_node : start_nodes) {
     if (!visited_list.insert(start_node)) continue;
-    beam.insert(start_node, compute_distance_<Metric>(query, start_node));
+    const float distance = compute_distance_<Metric>(query, start_node);
+    if (adaptive) {
+      beam.insert(start_node, distance);
+    } else {
+      beam.insert_bounded(start_node, distance, fixed_beam_size);
+    }
     local_distances++;
   }
   if (!start_nodes.empty()) local_hops++;
@@ -154,7 +164,9 @@ void SwarmSearch::internal_beam_search(const data_t* query, SearchBeam& beam,
                                        TagArray& visited_list, size_t& local_distances,
                                        size_t& local_hops) const {
   /* re-init the beam list */
-  beam.resize(std::max(SP_.k, SP_.beam_width));
+  const bool adaptive = SP_.gamma != MAX_FLOAT;
+  const size_t fixed_beam_size = std::max(SP_.k, SP_.beam_width);
+  if (!adaptive) beam.truncate(fixed_beam_size);
   beam.reset_marks();
 
   /* perform the beam search loop using this team's visited list */
@@ -163,14 +175,19 @@ void SwarmSearch::internal_beam_search(const data_t* query, SearchBeam& beam,
     size_t beam_pos = beam.get_next_and_mark();
     if (beam_pos >= beam.size()) break;  // nothing left to explore
 
-    /* stopping criteria */
-    if (beam_pos >= SP_.beam_width) {
+    const float current_distance = beam.get_distance_at(beam_pos);
+    float threshold = MAX_FLOAT;
+    if (adaptive) {
+      const float dk = beam.get_distance_at(SP_.k - 1);
+      threshold = (1.0f + SP_.gamma) * dk;
+      if (current_distance > threshold) break;
+      beam.prune(threshold);
+    } else if (beam_pos >= SP_.beam_width) {
       break;
     }
 
     /* exploring this node */
-    const Candidate& current_candidate = *beam.at(beam_pos);
-    index_t current_node = current_candidate.id;
+    const index_t current_node = beam.at(beam_pos)->id;
     local_hops++;
 
     /* iterate through the neighbors */
@@ -185,11 +202,24 @@ void SwarmSearch::internal_beam_search(const data_t* query, SearchBeam& beam,
       // add to the beam (if applicable)
       float neighbor_dist = compute_distance_<Metric>(query, neighbor_node);
       local_distances++;
-      beam.insert(neighbor_node, neighbor_dist);
+      if (adaptive) {
+        if (neighbor_dist > threshold) continue;
+
+        const float previous_dk = beam.get_distance_at(SP_.k - 1);
+        if (beam.insert(neighbor_node, neighbor_dist)) {
+          const float new_dk = beam.get_distance_at(SP_.k - 1);
+          if (new_dk < previous_dk) {
+            threshold = (1.0f + SP_.gamma) * new_dk;
+            beam.prune(threshold);
+          }
+        }
+      } else {
+        beam.insert_bounded(neighbor_node, neighbor_dist, fixed_beam_size);
+      }
     }
   }
 
-  beam.resize(SP_.k);
+  beam.truncate(SP_.k);
 }
 
 };  // namespace swarm

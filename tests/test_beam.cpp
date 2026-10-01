@@ -8,14 +8,14 @@
 using namespace swarm;
 
 TEST_CASE("SearchBeam preserves ascending order and max-size eviction") {
-  SearchBeam b(3);
+  SearchBeam b;
 
   CHECK(b.empty());
 
   // Insert three candidates
-  CHECK(b.insert(10, 5.0f) == true);
-  CHECK(b.insert(11, 2.0f) == true);
-  CHECK(b.insert(12, 3.0f) == true);
+  CHECK(b.insert_bounded(10, 5.0f, 3) == true);
+  CHECK(b.insert_bounded(11, 2.0f, 3) == true);
+  CHECK(b.insert_bounded(12, 3.0f, 3) == true);
 
   CHECK(b.size() == 3);
 
@@ -31,7 +31,7 @@ TEST_CASE("SearchBeam preserves ascending order and max-size eviction") {
   CHECK(c2->id == static_cast<index_t>(10));
 
   // Insert a better candidate that should evict the worst (5.0)
-  CHECK(b.insert(13, 4.0f) == true);
+  CHECK(b.insert_bounded(13, 4.0f, 3) == true);
   CHECK(b.size() == 3);
   // Now should be 11(2.0),12(3.0),13(4.0)
   CHECK(b.at(0)->id == static_cast<index_t>(11));
@@ -43,7 +43,7 @@ TEST_CASE("SearchBeam preserves ascending order and max-size eviction") {
 }
 
 TEST_CASE("SearchBeam get_next_and_mark advances through the beam") {
-  SearchBeam b(4);
+  SearchBeam b;
   b.insert(1, 1.0f);
   b.insert(2, 2.0f);
   b.insert(3, 3.0f);
@@ -59,7 +59,7 @@ TEST_CASE("SearchBeam get_next_and_mark advances through the beam") {
 }
 
 TEST_CASE("SearchBeam returns newly inserted closer candidates without rescanning from zero") {
-  SearchBeam beam(5);
+  SearchBeam beam;
   beam.insert(1, 1.0f);
   beam.insert(2, 2.0f);
   beam.insert(3, 3.0f);
@@ -80,10 +80,43 @@ TEST_CASE("SearchBeam returns newly inserted closer candidates without rescannin
 }
 
 TEST_CASE("SearchBeam relies on the search visited list for uniqueness") {
-  SearchBeam beam(4);
+  SearchBeam beam;
   CHECK(beam.insert(7, 2.0f));
   CHECK(beam.insert(7, 1.0f));
   CHECK(beam.size() == 2);
   CHECK(beam.at(0)->id == 7);
   CHECK(beam.at(1)->id == 7);
+}
+
+TEST_CASE("SearchBeam unbounded insertion and kth-distance lookup") {
+  SearchBeam beam;
+  for (index_t id = 0; id < 8; ++id) {
+    CHECK(beam.insert(id, static_cast<float>(8 - id)));
+  }
+
+  CHECK(beam.size() == 8);
+  CHECK(beam.get_distance_at(0) == doctest::Approx(1.0f));
+  CHECK(beam.get_distance_at(7) == doctest::Approx(8.0f));
+  CHECK(beam.get_distance_at(8) == MAX_FLOAT);
+}
+
+TEST_CASE("SearchBeam prune removes only candidates beyond the threshold") {
+  SearchBeam beam;
+  beam.insert(1, 1.0f);
+  beam.insert(2, 2.0f);
+  beam.insert(3, 2.0f);
+  beam.insert(4, 3.0f);
+
+  CHECK(beam.get_next_and_mark() == 0);
+  beam.prune(2.0f);
+
+  REQUIRE(beam.size() == 3);
+  CHECK(beam.at(0)->id == 1);
+  CHECK(beam.at(1)->id == 2);
+  CHECK(beam.at(2)->id == 3);
+  CHECK(beam.get_next_and_mark() == 1);
+
+  beam.truncate(2);
+  CHECK(beam.size() == 2);
+  CHECK(beam.get_next_and_mark() == beam.size());
 }

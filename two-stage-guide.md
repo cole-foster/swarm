@@ -97,8 +97,9 @@ counters exactly once.
 For each worker:
 
 1. Initialize its beam from that worker's assigned start nodes.
-2. Resize the beam to at least `k_top` and the desired first-stage working
-   capacity. The old implementation used `max(k_top, 2 * beam_width_top)`.
+2. Choose the first-stage insertion bound. `SearchBeam` no longer owns a fixed
+   capacity, so pass a bound such as the old
+   `max(k_top, 2 * beam_width_top)` to its bounded insertion operation.
 3. Claim the initial beam IDs in the team's shared visited list and reset the
    beam's expansion marks.
 4. Repeatedly take the nearest unexpanded candidate.
@@ -107,8 +108,8 @@ For each worker:
 6. Read the current node's main-graph adjacency list and inspect at most
    `max_neighbors_top` neighbors.
 7. For each neighbor successfully claimed through the shared CAS bitset,
-   compute its distance and insert it into the worker's beam.
-8. Retain the closest `k_top` candidates for redistribution.
+   compute its distance and insert it with the chosen bound.
+8. Truncate to the closest `k_top` candidates for redistribution.
 
 ## Redistribution
 

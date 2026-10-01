@@ -1,6 +1,7 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 
 #include <algorithm>
+#include <limits>
 #include <swarm/common.hpp>
 #include <swarm/dataset.hpp>
 #include <doctest.h>
@@ -126,6 +127,70 @@ TEST_CASE("Swarm workers stop at their local beam width") {
   REQUIRE(results.size() == 1);
   REQUIRE(results[0].size() == searcher.SP_.k);
   searcher.kill_threads();
+}
+
+TEST_CASE("Adaptive termination replaces beam-width termination in both search paths") {
+  constexpr size_t n = 4;
+  constexpr size_t dimension = 1;
+  constexpr size_t max_degree = 2;
+
+  // Node 3 is closer than node 1 but is reachable only by expanding node 1.
+  // Node 2 is considered first and then pruned when node 1 tightens d_k.
+  const std::vector<data_t> data = {0.0f, 1.0f, 2.0f, 0.5f};
+  const std::vector<index_t> graph_data = {
+      2, 2, 1,
+      1, 3, 0,
+      1, 2, 0,
+      1, 3, 0,
+  };
+
+  Dataset dataset(data.data(), n, dimension, DistanceType::L2);
+  Graph graph(graph_data.data(), n, max_degree);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.set_start_nodes(0, {0});
+  searcher.SP_.k = 2;
+  searcher.SP_.beam_width = 1;
+  searcher.SP_.gamma = 0.0f;
+
+  const data_t query[dimension] = {0.0f};
+  const std::vector<const data_t*> queries = {query};
+  const std::vector<pair_t> expected = {{0.0f, 0}, {0.25f, 3}};
+  std::vector<std::vector<pair_t>> beam_results;
+  std::vector<std::vector<pair_t>> swarm_results;
+  std::vector<double> latencies;
+
+  searcher.spawn_beam_threads(1);
+  searcher.search_beam(queries, beam_results, latencies);
+  searcher.kill_beam_threads();
+
+  searcher.spawn_threads(1, 1);
+  searcher.search(queries, swarm_results, latencies);
+  searcher.kill_threads();
+
+  REQUIRE(beam_results.size() == 1);
+  REQUIRE(swarm_results.size() == 1);
+  CHECK(beam_results[0] == expected);
+  CHECK(swarm_results[0] == expected);
+}
+
+TEST_CASE("Adaptive gamma validation rejects negative and non-finite values") {
+  constexpr data_t data[] = {0.0f};
+  constexpr index_t graph_data[] = {1, 0};
+  Dataset dataset(data, 1, 1, DistanceType::L2);
+  Graph graph(graph_data, 1, 1);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.set_start_nodes(0, {0});
+
+  const std::vector<const data_t*> queries = {data};
+  std::vector<std::vector<pair_t>> results;
+  std::vector<double> latencies;
+
+  searcher.spawn_beam_threads(1);
+  searcher.SP_.gamma = -0.1f;
+  CHECK_THROWS_AS(searcher.search_beam(queries, results, latencies), std::invalid_argument);
+  searcher.SP_.gamma = std::numeric_limits<float>::infinity();
+  CHECK_THROWS_AS(searcher.search_beam(queries, results, latencies), std::invalid_argument);
+  searcher.kill_beam_threads();
 }
 
 TEST_CASE("SwarmSearch returns sorted unique results") {

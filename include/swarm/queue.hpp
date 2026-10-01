@@ -30,23 +30,14 @@ struct Candidate {
 class SearchBeam {
  private:
   std::vector<Candidate> queue_{};
-  size_t max_size_{1};
   size_t next_{0};
 
- public:
-  SearchBeam() noexcept { queue_.reserve(max_size_); }
-  explicit SearchBeam(size_t max_size) : max_size_(max_size) {
-    assert(max_size_ > 0);
-    queue_.reserve(max_size_);
-  }
+  inline bool insert_(const Candidate& cand, size_t max_size) {
+    if (max_size == 0) return false;
+    if (queue_.size() >= max_size && cand.dist >= queue_.back().dist) return false;
 
-  // insert node+distance+flag into queue
-  inline bool insert(index_t id, float dist, bool flag = false) {
-    if (queue_.size() >= max_size_ && dist >= queue_.back().dist) return false;
-
-    Candidate cand(id, dist, flag);
     const size_t old_next = next_;
-    if (queue_.size() >= max_size_) queue_.pop_back();
+    if (queue_.size() >= max_size) queue_.pop_back();
 
     auto position_it = std::lower_bound(queue_.begin(), queue_.end(), cand);
     const size_t position = static_cast<size_t>(position_it - queue_.begin());
@@ -59,12 +50,34 @@ class SearchBeam {
     }
     return true;
   }
-  inline void insert(const Candidate& cand) { insert(cand.id, cand.dist, cand.flag); }
+
+ public:
+  SearchBeam() noexcept = default;
+
+  // Insert without a size limit. Adaptive search bounds the queue by distance.
+  inline bool insert(index_t id, float dist, bool flag = false) {
+    return insert_(Candidate(id, dist, flag), std::numeric_limits<size_t>::max());
+  }
+  inline bool insert(const Candidate& cand) {
+    return insert_(cand, std::numeric_limits<size_t>::max());
+  }
+
+  // Insert while retaining only the closest max_size candidates.
+  inline bool insert_bounded(index_t id, float dist, size_t max_size, bool flag = false) {
+    return insert_(Candidate(id, dist, flag), max_size);
+  }
+  inline bool insert_bounded(const Candidate& cand, size_t max_size) {
+    return insert_(cand, max_size);
+  }
 
   // return candidate at postition
   inline const Candidate* at(size_t pos) const {
     if (pos >= queue_.size()) return nullptr;
     return &queue_[pos];
+  }
+
+  inline float get_distance_at(size_t pos) const {
+    return pos < queue_.size() ? queue_[pos].dist : MAX_FLOAT;
   }
 
   // get next candidate in beam
@@ -90,12 +103,21 @@ class SearchBeam {
     queue_.clear();
     next_ = 0;
   }
-  inline void resize(size_t max_size) {
-    max_size_ = max_size;
-    if (max_size_ < queue_.size()) {
-      queue_.erase(queue_.begin() + static_cast<std::ptrdiff_t>(max_size_), queue_.end());
+
+  inline void truncate(size_t size) {
+    if (size < queue_.size()) {
+      queue_.erase(queue_.begin() + static_cast<std::ptrdiff_t>(size), queue_.end());
     }
-    if (max_size_ > queue_.capacity()) queue_.reserve(max_size_);
+    if (next_ > queue_.size()) next_ = queue_.size();
+  }
+
+  inline void prune(float threshold) {
+    const auto first_farther = std::upper_bound(
+        queue_.begin(), queue_.end(), threshold,
+        [](float distance, const Candidate& candidate) {
+          return distance < candidate.dist;
+        });
+    queue_.erase(first_farther, queue_.end());
     if (next_ > queue_.size()) next_ = queue_.size();
   }
   inline void reset_marks() {
