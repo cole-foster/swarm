@@ -43,17 +43,33 @@ void SwarmSearch::search(const std::vector<const data_t*>& queries, std::vector<
   }
   switch (dataset_->get_distance_type()) {
     case DistanceType::L2:
-      return thread_pool_->search(queries, &thread_main<DistanceType::L2>, results, latencies);
+      return search_swarm_impl_<DistanceType::L2>(queries, results, latencies);
     case DistanceType::IP:
-      return thread_pool_->search(queries, &thread_main<DistanceType::IP>, results, latencies);
+      return search_swarm_impl_<DistanceType::IP>(queries, results, latencies);
     default:
       throw std::runtime_error("ERROR: Swarm search has an invalid distance type");
   }
 }
 
+template <DistanceType Metric>
+void SwarmSearch::search_swarm_impl_(const std::vector<const data_t*>& queries,
+                                     std::vector<std::vector<pair_t>>& results, std::vector<double>& latencies) {
+  switch (SP_.threshold_mode) {
+    case ThresholdMode::OWN_K:
+      return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::OWN_K>, results, latencies);
+    case ThresholdMode::MIN_K:
+      return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::MIN_K>, results, latencies);
+    case ThresholdMode::MAX_KW:
+      return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::MAX_KW>, results, latencies);
+    case ThresholdMode::BEST:
+      return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::BEST>, results, latencies);
+  }
+  throw std::invalid_argument("Unknown adaptive threshold mode");
+}
+
 // MARK: MAIN
 /* main function run continuously by the threads */
-template <DistanceType Metric>
+template <DistanceType Metric, ThresholdMode Mode>
 void* thread_main(void* arg) {
   /* init search context */
   ThreadContext& ctx = *reinterpret_cast<ThreadContext*>(arg);
@@ -72,6 +88,7 @@ void* thread_main(void* arg) {
   std::atomic<uint>& query_id = team.query_id_;
   pthread_barrier_t* barrier = &team.barrier_;
   AtomicVisitedBitset& team_list = team.visited_;
+  Leaderboard& leaderboard = team.leaderboard_;
   const SearchBeamViews& team_search_beams = team.search_beams_;
   BeamMergeWorkspace& merge_workspace = team.merge_workspace_;
 
@@ -81,6 +98,7 @@ void* thread_main(void* arg) {
     tStart = std::chrono::high_resolution_clock::now();
     query_id.store(pool.query_counter_->fetch_add(1));  // increment, pass to other threads
     team_list.reset();                                  // initializes shared list for next iter
+    leaderboard.reset();                                // clears bounds from the prior query
   }
 
   // Batch search over the queries
@@ -88,8 +106,18 @@ void* thread_main(void* arg) {
   uint q = query_id.load(std::memory_order_relaxed);
   while (q < pool.num_queries_) {
     const data_t* query = (*pool.queries_)[q];
-    searcher.swarm_init_beam_<Metric>(query, start_nodes, ctx.search_beam_);
-    searcher.internal_swarm_search_<Metric>(query, ctx.search_beam_, ctx);
+    searcher.swarm_init_beam_<Metric>(query, start_nodes, ctx.search_beam_, team_list);
+
+    // Publish every initial rank before traversal. This also prevents a fast
+    // worker from claiming another worker's uninitialized start as a neighbor.
+    if (SP.gamma != MAX_FLOAT) {
+      const size_t kw_rank = local_kw_rank(SP.k, pool.num_threads_per_team_);
+      leaderboard.update_k(thread_id, ctx.search_beam_.get_distance_at(SP.k - 1));
+      leaderboard.update_kw(thread_id, ctx.search_beam_.get_distance_at(kw_rank - 1));
+    }
+    pthread_barrier_wait(barrier);
+
+    searcher.internal_swarm_search_<Metric, Mode>(query, ctx.search_beam_, ctx);
     pthread_barrier_wait(barrier);
 
     // team leader saves result and increments thread
@@ -100,6 +128,7 @@ void* thread_main(void* arg) {
       tStart = std::chrono::high_resolution_clock::now();
       query_id.store(pool.query_counter_->fetch_add(1));  // increment, pass to other threads
       team_list.reset();                                  // initializes shared list for next iter
+      leaderboard.reset();                                // initializes bounds for next iter
     }
 
     // all threads wait until done
@@ -113,13 +142,16 @@ void* thread_main(void* arg) {
 // MARK: START
 /* initialize beam: explore all given nodes */
 template <DistanceType Metric>
-void SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes,
-                                   SearchBeam& beam) const {
+void SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes, SearchBeam& beam,
+                                   AtomicVisitedBitset& visited) const {
   beam.clear();
   const bool adaptive = SP_.gamma != MAX_FLOAT;
+  size_t local_distances = 0;
 
   for (const index_t start_node : start_nodes) {
+    if (!visited.insert(start_node)) continue;
     const float distance = compute_distance_<Metric>(query, start_node);
+    ++local_distances;
     if (adaptive) {
       beam.insert(start_node, distance);
     } else {
@@ -127,29 +159,30 @@ void SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_
     }
   }
 #ifdef _RECORD_METRICS
-  const size_t local_distances = start_nodes.size();
   metrics_distance_computations_.fetch_add(local_distances);
   metrics_hops_.fetch_add(1);
 #endif
 }
 
 // MARK: SEARCH
-template <DistanceType Metric>
+template <DistanceType Metric, ThresholdMode Mode>
 void SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const {
   const size_t team_id = ctx.team_id_;
   TeamContext& team = *ctx.thread_pool_->team_info_[team_id];
   AtomicVisitedBitset& team_list = team.visited_;
+  Leaderboard& leaderboard = team.leaderboard_;
 
   size_t local_distances = 0;
   size_t local_hops = 0;
   const bool adaptive = SP_.gamma != MAX_FLOAT;
   const size_t fixed_beam_size = std::max(SP_.k, SP_.beam_width);
+  const size_t num_workers = ctx.thread_pool_->num_threads_per_team_;
+  const size_t kw_rank = local_kw_rank(SP_.k, num_workers);
+  float published_k = adaptive ? beam.get_distance_at(SP_.k - 1) : MAX_FLOAT;
+  float published_kw = adaptive ? beam.get_distance_at(kw_rank - 1) : MAX_FLOAT;
 
   // reset the beam
   if (!adaptive) beam.truncate(fixed_beam_size);
-  for (size_t position = 0; position < beam.size(); ++position) {
-    team_list.insert(beam.at(position)->id);
-  }
   beam.reset_marks();
 
   // beam search loop
@@ -161,7 +194,7 @@ void SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam, 
     const float current_distance = beam.get_distance_at(beam_pos);
     float threshold = MAX_FLOAT;
     if (adaptive) {
-      const float dk = beam.get_distance_at(SP_.k - 1);
+      const float dk = leaderboard.get_upperbound<Mode>(ctx.thread_id_);
       threshold = (1.0f + SP_.gamma) * dk;
       if (current_distance > threshold) break;
       beam.prune(threshold);
@@ -187,17 +220,24 @@ void SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam, 
       local_distances++;
       if (adaptive) {
         if (neighbor_dist > threshold) continue;
-
-        const float previous_dk = beam.get_distance_at(SP_.k - 1);
-        if (beam.insert(neighbor_node, neighbor_dist)) {
-          const float new_dk = beam.get_distance_at(SP_.k - 1);
-          if (new_dk < previous_dk) {
-            threshold = (1.0f + SP_.gamma) * new_dk;
-            beam.prune(threshold);
-          }
-        }
+        beam.insert(neighbor_node, neighbor_dist);
       } else {
         beam.insert_bounded(neighbor_node, neighbor_dist, fixed_beam_size);
+      }
+    }
+
+    // Publish rank changes only after the iteration. The next iteration reads
+    // a fresh team bound before checking termination and pruning.
+    if (adaptive) {
+      const float current_k = beam.get_distance_at(SP_.k - 1);
+      const float current_kw = beam.get_distance_at(kw_rank - 1);
+      if (current_k != published_k) {
+        leaderboard.update_k(ctx.thread_id_, current_k);
+        published_k = current_k;
+      }
+      if (current_kw != published_kw) {
+        leaderboard.update_kw(ctx.thread_id_, current_kw);
+        published_kw = current_kw;
       }
     }
   }

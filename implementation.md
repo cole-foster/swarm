@@ -86,8 +86,10 @@ after allocation.
    `TeamContext` used by the team.
 
 The leader-owned `TeamContext` includes the barrier, `AtomicVisitedBitset`,
-query ID, views of the workers' beams, and reusable merge workspace. Team
-zero's leader also creates the global atomic query counter.
+adaptive `Leaderboard`, query ID, views of the workers' beams, and reusable
+merge workspace. The leaderboard contains one atomic kth-distance slot and one
+atomic `ceil(k / workers)`-distance slot per worker. Team zero's leader also
+creates the global atomic query counter.
 Consequently, a node-local team gets leader-local team state while every
 worker's private beam is first-touched on that worker's CPU.
 
@@ -110,9 +112,13 @@ the gate switches to an abort state and all successfully created workers exit
 without entering the search barriers.
 
 Teams obtain query IDs from the global atomic counter. Worker zero in each team
-acts as leader: it resets per-query state, records the start time, performs the
-final merge, stores the result and latency, and assigns the next query. Team
-barriers separate initialization, traversal, merge, and query reassignment.
+acts as leader: it resets the visited set and leaderboard, records the start
+time, performs the final merge, stores the result and latency, and assigns the
+next query. Workers atomically claim their start nodes before inserting them,
+then wait at an initialization barrier. Thus duplicate configured starts are
+owned by exactly one worker, and traversal cannot claim another worker's start
+before initialization finishes. Team barriers separate initialization,
+traversal, merge, and query reassignment.
 Different teams process different queries concurrently.
 
 ## Visited list
@@ -167,21 +173,36 @@ start nodes. With the default `gamma == MAX_FLOAT`, it repeatedly takes the
 nearest unexpanded candidate, stops at `beam_width`, and uses bounded insertion
 to retain at most `max(k, beam_width)` candidates.
 
-Any finite, nonnegative gamma selects adaptive termination instead. After
-taking the nearest unexpanded candidate, a worker reads the kth candidate
-distance `d_k` and defines `threshold = (1 + gamma) * d_k`. If fewer than `k`
-candidates exist, the kth distance is `MAX_FLOAT`, allowing the search to keep
-filling the beam. A current candidate beyond the threshold terminates the
-worker. Otherwise the queue is pruned, only neighbors within the threshold are
-inserted, and an insertion that lowers `d_k` immediately tightens the threshold
-and prunes the queue again. Beam width does not participate in this mode.
+Any finite, nonnegative gamma selects adaptive termination instead. Standalone
+beam search continues to use its own kth candidate distance. Swarm search uses
+a runtime-selected, compile-time-specialized leaderboard bound: `OWN_K` reads
+the worker's kth distance, `MIN_K` takes the minimum kth distance across
+workers, `MAX_KW` takes the maximum worker-local distance at rank
+`ceil(k / workers)` and caps it by the requesting worker's kth distance, and
+`BEST` takes the minimum of the latter two aggregate bounds. This cap prevents
+a distant, already-idle worker from indefinitely relaxing the threshold of a
+worker that is still making progress. `BEST` is the default.
+
+Both aggregate values upper-bound the kth distance in the distinct union of
+worker candidates. Missing ranks are represented by `MAX_FLOAT`, so a bound
+does not tighten before it has enough supporting candidates. Leaderboard loads
+and stores use relaxed atomics: stale observations are acceptable, while every
+slot remains race-free.
+
+At the beginning of an iteration, a worker reads its selected bound and defines
+`threshold = (1 + gamma) * d_k`. A current candidate beyond the threshold
+terminates the worker. Otherwise the queue is pruned once and only neighbors
+within that iteration's fixed threshold are inserted. After processing the
+neighbors, the worker publishes changed kth and `ceil(k / workers)` ranks for
+the next iteration. Beam width does not participate in adaptive mode.
 
 For each neighbor successfully claimed in the shared visited list, the worker
 computes its distance before applying the active insertion rule.
 
 Workers do not lock their queues or exchange candidates during traversal.
-Cooperation occurs through the shared visited list. Each worker reduces its
-queue to `k` candidates before the final team merge.
+Cooperation occurs through the shared visited list and relaxed-atomic
+leaderboard. Each worker reduces its queue to `k` candidates before the final
+team merge.
 
 ## Search-parameter optimization
 
@@ -200,6 +221,7 @@ unreachable.
 
 Benchmark CSVs therefore have one mode-specific parameter column:
 `beam_width` for standard termination or `gamma` for adaptive termination.
+Adaptive swarm result identifiers additionally include the leaderboard mode.
 
 ## Merge
 

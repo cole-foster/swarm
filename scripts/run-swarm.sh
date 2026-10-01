@@ -46,8 +46,10 @@ START_BEAM_WIDTH=4
 # Values in (0, 1] enable adaptive tuning and serve as the initial probe. The
 # optimizer doubles this value only when needed; target recall 0 uses it
 # directly. Leave empty to use the fixed beam-width recall tuner.
-GAMMA=""
-# GAMMA="0.2"
+# GAMMA=""
+GAMMA="0.2"
+# Adaptive swarm bound: OWN_K, MIN_K, MAX_KW, or BEST.
+THRESHOLD_MODE="MAX_KW"
 
 
 # Leave empty to optimize beam width for RECALL_VEC. When populated, this must
@@ -143,7 +145,7 @@ if (( ${#BEAM_VEC[@]} > 0 )); then
   SEARCH_ARGS+=(--vec_b "${BEAM_VEC[@]}")
 fi
 if [[ -n "$GAMMA" ]]; then
-  SEARCH_ARGS+=(--gamma "$GAMMA")
+  SEARCH_ARGS+=(--gamma "$GAMMA" --threshold_mode "$THRESHOLD_MODE")
 fi
 
 # MARK: RUN

@@ -186,6 +186,7 @@ ThreadContext::ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_poo
 
 TeamContext::TeamContext(size_t dataset_size, size_t num_threads, uint initial_query_id, size_t result_capacity)
     : visited_(dataset_size),
+      leaderboard_(num_threads),
       query_id_(initial_query_id) {
   const int error = pthread_barrier_init(&barrier_, nullptr, static_cast<unsigned>(num_threads));
   if (error != 0) {

@@ -1,10 +1,11 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
 
+#include <doctest.h>
+
 #include <algorithm>
 #include <limits>
 #include <swarm/common.hpp>
 #include <swarm/dataset.hpp>
-#include <doctest.h>
 #include <swarm/graph.hpp>
 #include <swarm/swarm-search.hpp>
 #include <unordered_set>
@@ -138,10 +139,7 @@ TEST_CASE("Adaptive termination replaces beam-width termination in both search p
   // Node 2 is considered first and then pruned when node 1 tightens d_k.
   const std::vector<data_t> data = {0.0f, 1.0f, 2.0f, 0.5f};
   const std::vector<index_t> graph_data = {
-      2, 2, 1,
-      1, 3, 0,
-      1, 2, 0,
-      1, 3, 0,
+      2, 2, 1, 1, 3, 0, 1, 2, 0, 1, 3, 0,
   };
 
   Dataset dataset(data.data(), n, dimension, DistanceType::L2);
@@ -164,13 +162,17 @@ TEST_CASE("Adaptive termination replaces beam-width termination in both search p
   searcher.kill_beam_threads();
 
   searcher.spawn_threads(1, 1);
-  searcher.search(queries, swarm_results, latencies);
+  for (const ThresholdMode mode :
+       {ThresholdMode::OWN_K, ThresholdMode::MIN_K, ThresholdMode::MAX_KW, ThresholdMode::BEST}) {
+    searcher.SP_.threshold_mode = mode;
+    searcher.search(queries, swarm_results, latencies);
+    REQUIRE(swarm_results.size() == 1);
+    CHECK(swarm_results[0] == expected);
+  }
   searcher.kill_threads();
 
   REQUIRE(beam_results.size() == 1);
-  REQUIRE(swarm_results.size() == 1);
   CHECK(beam_results[0] == expected);
-  CHECK(swarm_results[0] == expected);
 }
 
 TEST_CASE("Adaptive gamma validation rejects negative and non-finite values") {
@@ -191,6 +193,131 @@ TEST_CASE("Adaptive gamma validation rejects negative and non-finite values") {
   searcher.SP_.gamma = std::numeric_limits<float>::infinity();
   CHECK_THROWS_AS(searcher.search_beam(queries, results, latencies), std::invalid_argument);
   searcher.kill_beam_threads();
+
+  searcher.spawn_threads(1, 1);
+  searcher.SP_.gamma = -0.1f;
+  CHECK_THROWS_AS(searcher.search(queries, results, latencies), std::invalid_argument);
+  searcher.SP_.gamma = std::numeric_limits<float>::infinity();
+  CHECK_THROWS_AS(searcher.search(queries, results, latencies), std::invalid_argument);
+  searcher.kill_threads();
+}
+
+TEST_CASE("Swarm start-node claims remove duplicates within and across worker beams") {
+  constexpr data_t data[] = {0.0f, 1.0f};
+  constexpr index_t graph_data[] = {1, 1, 1, 0};
+  Dataset dataset(data, 2, 1, DistanceType::L2);
+  Graph graph(graph_data, 2, 1);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.set_start_nodes(0, {0, 0});
+  searcher.set_start_nodes(1, {0});
+  searcher.SP_.k = 1;
+  searcher.SP_.gamma = 0.0f;
+  searcher.SP_.max_steps = 0;
+
+  const std::vector<const data_t*> queries = {data};
+  std::vector<std::vector<pair_t>> results;
+  std::vector<double> latencies;
+  searcher.spawn_threads(2, 1);
+  searcher.metrics_distance_computations_.store(0);
+  searcher.search(queries, results, latencies);
+
+  REQUIRE(results.size() == 1);
+  REQUIRE(results[0].size() == 1);
+  CHECK(results[0][0] == pair_t(0.0f, 0));
+  CHECK(searcher.metrics_distance_computations_.load() == 1);
+  searcher.kill_threads();
+}
+
+TEST_CASE("Aggregate threshold modes select distinct traversal bounds") {
+  constexpr data_t data[] = {1.0f, 2.0f, 10.0f, 11.0f};
+  constexpr index_t graph_data[] = {
+      1, 0, 1, 1, 1, 2, 1, 3,
+  };
+  Dataset dataset(data, 4, 1, DistanceType::L2);
+  Graph graph(graph_data, 4, 1);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.set_start_nodes(0, {0, 1});  // distances 1 and 4
+  searcher.set_start_nodes(1, {2, 3});  // distances 100 and 121
+  searcher.SP_.k = 2;
+  searcher.SP_.gamma = 0.0f;
+  searcher.spawn_threads(2, 1);
+
+  const data_t query[] = {0.0f};
+  const std::vector<const data_t*> queries = {query};
+  std::vector<std::vector<pair_t>> results;
+  std::vector<double> latencies;
+  const std::vector<pair_t> expected = {{1.0f, 0}, {4.0f, 1}};
+  const std::vector<std::pair<ThresholdMode, size_t>> expected_hops = {
+      {ThresholdMode::OWN_K, 6},   // Both workers expand both starts.
+      {ThresholdMode::MIN_K, 4},   // The shared bound is 4.
+      {ThresholdMode::MAX_KW, 5},  // max(rank-1) is 100.
+      {ThresholdMode::BEST, 4},    // min(4, 100) is 4.
+  };
+
+  for (const auto& [mode, hops] : expected_hops) {
+    searcher.SP_.threshold_mode = mode;
+    searcher.metrics_hops_.store(0);
+    searcher.metrics_distance_computations_.store(0);
+    searcher.search(queries, results, latencies);
+
+    REQUIRE(results.size() == 1);
+    CHECK(results[0] == expected);
+    CHECK(searcher.metrics_hops_.load() == hops);
+    CHECK(searcher.metrics_distance_computations_.load() == 4);
+  }
+  searcher.kill_threads();
+}
+
+TEST_CASE("All aggregate modes handle multiple workers and query-order changes") {
+  constexpr size_t n = 12;
+  constexpr size_t dimension = 1;
+  constexpr size_t degree = n - 1;
+  constexpr size_t stride = degree + 1;
+
+  std::vector<data_t> data(n);
+  std::vector<index_t> graph_data(n * stride);
+  for (index_t node = 0; node < n; ++node) {
+    data[node] = static_cast<float>(node);
+    graph_data[node * stride] = degree;
+    size_t position = node * stride + 1;
+    for (index_t neighbor = 0; neighbor < n; ++neighbor) {
+      if (neighbor != node) graph_data[position++] = neighbor;
+    }
+  }
+
+  Dataset dataset(data.data(), n, dimension, DistanceType::L2);
+  Graph graph(graph_data.data(), n, degree);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.set_start_nodes(0, {0});
+  searcher.set_start_nodes(1, {n - 1});
+  searcher.SP_.k = 3;  // ceil(k/w)=2 exercises a non-divisible local rank.
+  searcher.SP_.gamma = 1.0f;
+  searcher.spawn_threads(2, 1);
+
+  const std::vector<index_t> query_ids = {2, 9};
+  std::vector<const data_t*> forward_queries = {dataset.get_index_data_ptr(query_ids[0]),
+                                                dataset.get_index_data_ptr(query_ids[1])};
+  std::vector<const data_t*> reverse_queries = {forward_queries[1], forward_queries[0]};
+  std::vector<std::vector<pair_t>> forward_results;
+  std::vector<std::vector<pair_t>> reverse_results;
+  std::vector<double> latencies;
+
+  for (const ThresholdMode mode :
+       {ThresholdMode::OWN_K, ThresholdMode::MIN_K, ThresholdMode::MAX_KW, ThresholdMode::BEST}) {
+    searcher.SP_.threshold_mode = mode;
+    searcher.search(forward_queries, forward_results, latencies);
+    searcher.search(reverse_queries, reverse_results, latencies);
+
+    REQUIRE(forward_results.size() == 2);
+    REQUIRE(reverse_results.size() == 2);
+    CHECK(forward_results[0] == reverse_results[1]);
+    CHECK(forward_results[1] == reverse_results[0]);
+    for (size_t query = 0; query < query_ids.size(); ++query) {
+      REQUIRE(forward_results[query].size() == searcher.SP_.k);
+      CHECK(forward_results[query][0].second == query_ids[query]);
+    }
+  }
+  searcher.kill_threads();
 }
 
 TEST_CASE("SwarmSearch returns sorted unique results") {
@@ -229,20 +356,20 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
     CHECK(initialized_pool.query_counter_->load() == 0);
     for (size_t global_thread = 0; global_thread < 4; ++global_thread) {
       REQUIRE(initialized_pool.thread_info_[global_thread] != nullptr);
-      CHECK(initialized_pool.thread_info_[global_thread]->thread_id_ ==
-            global_thread % 2);
-      CHECK(initialized_pool.thread_info_[global_thread]->team_id_ ==
-            global_thread / 2);
+      CHECK(initialized_pool.thread_info_[global_thread]->thread_id_ == global_thread % 2);
+      CHECK(initialized_pool.thread_info_[global_thread]->team_id_ == global_thread / 2);
     }
     for (size_t team_id = 0; team_id < 2; ++team_id) {
       REQUIRE(initialized_pool.team_info_[team_id] != nullptr);
       const TeamContext& team = *initialized_pool.team_info_[team_id];
       CHECK(team.query_id_.load() == team_id);
+      CHECK(team.leaderboard_.size() == 2);
+      CHECK(team.leaderboard_.get_min_k() == MAX_FLOAT);
+      CHECK(team.leaderboard_.get_max_kw(0) == MAX_FLOAT);
       REQUIRE(team.search_beams_.size() == 2);
       for (size_t thread = 0; thread < 2; ++thread) {
         const size_t global_thread = team_id * 2 + thread;
-        CHECK(team.search_beams_[thread] ==
-              &initialized_pool.thread_info_[global_thread]->search_beam_);
+        CHECK(team.search_beams_[thread] == &initialized_pool.thread_info_[global_thread]->search_beam_);
       }
     }
   }
@@ -299,12 +426,7 @@ TEST_CASE("runtime IP dispatch reaches both beam and swarm traversals") {
   constexpr size_t stride = degree + 1;
 
   const std::vector<data_t> data = {
-      1.0f, 0.0f,
-      0.8f, 0.2f,
-      0.5f, 0.5f,
-      0.0f, 1.0f,
-      -0.5f, 0.5f,
-      -1.0f, 0.0f,
+      1.0f, 0.0f, 0.8f, 0.2f, 0.5f, 0.5f, 0.0f, 1.0f, -0.5f, 0.5f, -1.0f, 0.0f,
   };
   std::vector<index_t> graph_data(n * stride);
   for (index_t node = 0; node < n; ++node) {

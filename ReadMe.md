@@ -23,11 +23,23 @@ build/scripts/run_beam ... --gamma 0.2
 ```
 
 In adaptive mode, the next candidate `x_c` is explored while
-`d(Q, x_c) <= (1 + gamma) d(Q, x_k)`, where `x_k` is the current kth candidate.
-The beam-width termination is disabled, and candidates beyond the current
-distance threshold are not retained. The implementation uses the distance
-reported by the configured metric; L2 currently reports squared Euclidean
-distance.
+`d(Q, x_c) <= (1 + gamma) d_k`. Standalone beam search uses its own kth
+candidate for `d_k`. Swarm search defaults to the `BEST` decentralized bound
+and can select a bound at runtime:
+
+```sh
+build/scripts/run_swarm ... --gamma 0.2 --threshold_mode BEST
+```
+
+The supported swarm modes are `OWN_K` (the worker's kth distance), `MIN_K`
+(the minimum kth distance across workers), `MAX_KW` (the maximum worker-local
+distance at rank `ceil(k / workers)`, capped by the requesting worker's own kth
+distance), and `BEST` (the minimum of `MIN_K` and `MAX_KW`). The per-worker cap
+allows an ongoing worker to terminate even when an already-idle worker ended
+with a distant local rank. The beam-width termination is disabled, and
+candidates beyond the current distance threshold are not retained. The
+implementation uses the distance reported by the configured metric; L2
+currently reports squared Euclidean distance.
 
 Use `--vec_g 0.0 0.1 0.2` to benchmark several gamma values. `--gamma` and
 `--vec_g` are mutually exclusive, and adaptive options cannot be combined with
@@ -46,4 +58,5 @@ bypass optimization and evaluate explicit gamma values.
 
 Result CSVs use a `beam_width` parameter column for standard runs and a `gamma`
 parameter column for adaptive runs. Each row records the optimized or explicitly
-selected value.
+selected value. Adaptive swarm result identifiers also record the threshold
+mode. `scripts/test-adaptive.sh` sweeps all four modes without rebuilding.
