@@ -24,8 +24,6 @@ reintroduced:
 - `max_neighbors_top`: maximum number of neighbors inspected per first-stage
   expansion. The archived implementation takes the first neighbors in graph
   order.
-- `max_tally_top`: optional team-wide first-stage termination threshold, with
-  zero meaning that only `beam_width_top` controls termination.
 - A redistribution policy. The old `type_starts` values were `0` for no
   redistribution, `1` for full striped redistribution, and `2` for dynamic
   assignment. Prefer a named enum when rebuilding this interface.
@@ -47,9 +45,8 @@ per-worker top beam is only necessary if both stage outputs must coexist.
 
 Each team additionally needs:
 
-- Its existing barrier, query ID, shared `AtomicVisitedBitset`, bottom-stage
-  tally, worker-beam views, and merge workspace.
-- A first-stage atomic tally corresponding to the old `team_tally_top_`.
+- Its existing barrier, query ID, shared `AtomicVisitedBitset`, worker-beam
+  views, and merge workspace.
 - Temporary storage for combining first-stage results before redistribution.
   The old code used a mutex-protected shared `Beam`. A new implementation should
   preferably use the current deferred k-way merge after a barrier, avoiding
@@ -85,9 +82,6 @@ The first-stage traversal needs equivalents of:
 void swarm_search_sparse_(const data_t* query, SearchBeam& beam,
                           ThreadContext& context) const;
 bool check_termination_sparse_(size_t beam_position) const;
-bool check_termination_sparse_(size_t beam_position,
-                               std::atomic<int>& team_tally,
-                               bool& worker_has_tallied) const;
 ```
 
 The archived versions returned `Beam` by value. Prefer modifying the reusable
@@ -108,18 +102,13 @@ For each worker:
 3. Claim the initial beam IDs in the team's shared visited list and reset the
    beam's expansion marks.
 4. Repeatedly take the nearest unexpanded candidate.
-5. Stop when the beam is exhausted, `max_steps_top` is reached, or the
-   first-stage beam/tally termination condition fires.
+5. Stop when the beam is exhausted, `beam_width_top` is reached, or
+   `max_steps_top` is reached.
 6. Read the current node's main-graph adjacency list and inspect at most
    `max_neighbors_top` neighbors.
 7. For each neighbor successfully claimed through the shared CAS bitset,
    compute its distance and insert it into the worker's beam.
 8. Retain the closest `k_top` candidates for redistribution.
-
-The team tally follows the bottom-stage scheme: once a worker reaches
-`beam_width_top`, it increments the first-stage tally once. Search terminates
-when the tally reaches `max_tally_top`. With a zero threshold, each worker stops
-solely according to its own beam position.
 
 ## Redistribution
 
@@ -159,21 +148,19 @@ first stage and before any worker begins the full-graph stage. Use this sequence
 1. Barrier after first-stage traversal.
 2. Team leader merges first-stage results and prepares redistributed starts.
 3. Barrier after redistribution data is ready.
-4. Team leader resets the shared visited bitset and the bottom-stage tally.
+4. Team leader resets the shared visited bitset.
 5. Barrier after reset.
 6. Workers populate/reset their local beams and begin the full search.
 
-These barriers should be explicit. The archived dynamic policy used a sentinel
-in `team_tally_top_` to arrange a one-time reset but did not provide as clear a
-boundary before bottom-stage traversal; copying that code directly risks one
-worker starting the second stage while another is still transitioning.
+These barriers should be explicit so that no worker can start the second stage
+while another is still transitioning.
 
 ## Full search and final merge
 
 Run the same full-graph traversal used by normal `search()`, with the
 redistributed candidates as its initial beam. Workers share the newly cleared
-CAS bitset, use the normal beam width, step, neighbor, and tally parameters, and
-retain their nearest `k` candidates.
+CAS bitset, use the normal beam width, step, and neighbor parameters, and retain
+their nearest `k` candidates.
 
 After all workers reach the post-search barrier, use the current top-`k` k-way
 merge over their sorted `SearchBeam`s. This replaces the archived design's
@@ -181,8 +168,7 @@ mutex-protected insertion into `team_beam_`, preserves unique node IDs, and
 stops after producing `k` results.
 
 The team leader stores the result and latency, fetches the next query ID,
-resets both stage tallies and the visited list, and then releases the team at a
-final barrier.
+resets the visited list, and then releases the team at a final barrier.
 
 ## Timing and correctness checks
 
@@ -197,10 +183,9 @@ Add tests covering:
 - Multiple workers for every redistribution policy.
 - Fewer merged top candidates than workers.
 - Duplicate start IDs and duplicate candidates across worker beams.
-- `max_tally_top == 0` and a nonzero team threshold.
 - `search_top == false`, if that option is restored.
 - Sorted, unique final results of size at most `k`.
-- Repeated queries to catch missing bitset, tally, beam-mark, or barrier resets.
+- Repeated queries to catch missing bitset, beam-mark, or barrier resets.
 
 Run these tests repeatedly under ThreadSanitizer when practical. Also benchmark
 the stage boundary across NUMA configurations: the shared bitset, merged top

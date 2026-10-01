@@ -203,7 +203,6 @@ int main(int argc, char** argv) {
   auto eval_recall = [&engine](size_t beam_width) {
     engine.reset();
     engine.SP->beam_width = beam_width;
-    engine.SP->max_beam_width = beam_width;
 
     /* prep the queries */
     std::vector<const float*> queries = engine.queries->row_pointers();

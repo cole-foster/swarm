@@ -56,7 +56,6 @@ struct TeamContext {
   pthread_barrier_t barrier_{};
   AtomicVisitedBitset visited_;
   std::atomic<uint> query_id_{0};
-  std::atomic<int> tally_{0};
   SearchBeamViews search_beams_{};
   BeamMergeWorkspace merge_workspace_{};
 
@@ -108,10 +107,8 @@ struct SwarmSearchParams {
   /* full graph params */
   size_t k{1};
   size_t beam_width{4};
-  size_t max_beam_width{4};
   size_t max_steps{10000};
   size_t max_neighbors{0};
-  size_t max_tally{0};
 
 };  // struct SwarmSearchParams
 
@@ -150,8 +147,6 @@ class SwarmSearch {
               std::vector<double>& latencies);
   template <DistanceType Metric>
   void swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes, SearchBeam& beam) const;
-  bool check_termination_(size_t beam_position) const;
-  bool check_termination_(size_t beam_position, std::atomic<int>& tally, bool& flag_tallied) const;
   template <DistanceType Metric>
   void internal_swarm_search_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const;
 

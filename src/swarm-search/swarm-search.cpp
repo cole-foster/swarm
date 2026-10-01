@@ -69,7 +69,6 @@ void* thread_main(void* arg) {
   AtomicVisitedBitset& team_list = team.visited_;
   const SearchBeamViews& team_search_beams = team.search_beams_;
   BeamMergeWorkspace& merge_workspace = team.merge_workspace_;
-  std::atomic<int>& team_tally = team.tally_;
 
   /* initialize the search */
   if (thread_id == 0) {
@@ -77,7 +76,6 @@ void* thread_main(void* arg) {
     tStart = std::chrono::high_resolution_clock::now();
     query_id.store(pool.query_counter_->fetch_add(1));  // increment, pass to other threads
     team_list.reset();                                  // initializes shared list for next iter
-    team_tally.store(0);
   }
 
   // Batch search over the queries
@@ -97,7 +95,6 @@ void* thread_main(void* arg) {
       tStart = std::chrono::high_resolution_clock::now();
       query_id.store(pool.query_counter_->fetch_add(1));  // increment, pass to other threads
       team_list.reset();                                  // initializes shared list for next iter
-      team_tally.store(0);
     }
 
     // all threads wait until done
@@ -126,62 +123,28 @@ void SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_
 #endif
 }
 
-// MARK: TERM
-/* terminate: when past b'th position */
-bool SwarmSearch::check_termination_(size_t beam_position) const {
-  if (beam_position >= SP_.beam_width) {
-    return true;
-  }
-  return false;
-}
-
-/* terminate: consensus-based termination condition */
-// FIX: increment if max beam width surpassed
-// FIX: decrement counter if a newly found node is benefical (updates beam)
-bool SwarmSearch::check_termination_(size_t beam_position, std::atomic<int>& tally, bool& flag_tallied) const {
-  /* no tally-based termination condition */
-  if (SP_.max_tally == 0) {
-    return check_termination_(beam_position);
-  }
-
-  /* tally-based termination condition */
-  if (!flag_tallied && beam_position >= SP_.beam_width) {
-    flag_tallied = true;
-    tally.fetch_add(1, std::memory_order_relaxed);
-  }
-  /* check if tally has been reached. If so, done */
-  if (tally.load(std::memory_order_relaxed) >= (int)SP_.max_tally) {
-    return true;
-  }
-  return false;
-}
-
 // MARK: SEARCH
 template <DistanceType Metric>
 void SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const {
   const size_t team_id = ctx.team_id_;
   TeamContext& team = *ctx.thread_pool_->team_info_[team_id];
   AtomicVisitedBitset& team_list = team.visited_;
-  std::atomic<int>& team_tally = team.tally_;
 
   size_t local_distances = 0;
   size_t local_hops = 0;
 
   // reset the beam
-  beam.resize(std::max(SP_.k, std::max(SP_.max_beam_width, SP_.beam_width)));
+  beam.resize(std::max(SP_.k, SP_.beam_width));
   for (size_t position = 0; position < beam.size(); ++position) {
     team_list.insert(beam.at(position)->id);
   }
   beam.reset_marks();
 
   // beam search loop
-  bool flag_tallied = false;
   size_t num_steps = 0;
   while (++num_steps <= SP_.max_steps) {
-    // check the termination condition
     const size_t beam_pos = beam.get_next_and_mark();
-    if (beam_pos >= beam.size()) break;
-    if (check_termination_(beam_pos, team_tally, flag_tallied)) break;
+    if (beam_pos >= beam.size() || beam_pos >= SP_.beam_width) break;
 
     // node to explore
     const index_t current_node = beam.at(beam_pos)->id;

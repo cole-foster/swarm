@@ -188,8 +188,7 @@ ThreadContext::ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_poo
 
 TeamContext::TeamContext(size_t dataset_size, size_t num_threads, uint initial_query_id, size_t result_capacity)
     : visited_(dataset_size),
-      query_id_(initial_query_id),
-      tally_(0) {
+      query_id_(initial_query_id) {
   const int error = pthread_barrier_init(&barrier_, nullptr, static_cast<unsigned>(num_threads));
   if (error != 0) {
     throw std::runtime_error("Unable to initialize team barrier: " + std::string(std::strerror(error)));
@@ -225,7 +224,7 @@ ThreadPool::ThreadPool(const SwarmSearch* searcher, size_t num_threads_per_team,
   team_info_.resize(num_teams_);
 
   const SwarmSearchParams& params = searcher_->get_search_params();
-  const size_t initial_beam_capacity = std::max<size_t>({1, params.k,  params.beam_width, params.max_beam_width});
+  const size_t initial_beam_capacity = std::max<size_t>({1, params.k, params.beam_width});
 
   InitializationState worker_state;
   std::vector<WorkerInitializationTask> worker_tasks;

@@ -8,7 +8,7 @@ trap 'status=$?; printf "run-parlay.sh failed at line %s (exit status %s)\n" "$L
 # paths
 DATA_DIR="/users/cfoste18/data/cfoste18/datasets/"
 GRAPH_DIR="/users/cfoste18/data/cfoste18/swarm/graphs/"
-RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/test/"
+RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/10-1/"
 LOG_DIR="/users/cfoste18/data/cfoste18/swarm/logs/"
 
 SCRIPT_DIR="/users/cfoste18/data/cfoste18/swarm/swarm/build/scripts/"
@@ -36,16 +36,12 @@ GRAPH_NAME="VAMANA"
 RECALL_VEC=(0.99)
 WORKERS_VEC=(1 2 3 4 6 8 12 16 24 48)
 TEAM_VEC=(48 24 16 12 8 6 4 3 2 1)
-TALLY_VEC=(0 0 0 0 0 0 0 0 0 0)
-# TALLY_VEC=(0 2 3 4 5 7 10 13 20 39) # 80% consensus
 
 # 24-core (single numa node)
 # RECALL_VEC=(0.99)
 # NUM_THREADS=24
 # WORKERS_VEC=(1 2 3 4 6 8 16 24)
 # TEAM_VEC=(24 12 8 6 4 3 2 1)
-# # TALLY_VEC=(0 0 0 0 0 0 0 0)
-# TALLY_VEC=(0 2 3 4 5 7 13 20) # 80% consensus
 START_BEAM_WIDTH=4
 
 # Leave empty to optimize beam width for RECALL_VEC. When populated, this must
@@ -53,7 +49,6 @@ START_BEAM_WIDTH=4
 # Fixed widths bypass optimization; each target-recall label repeats the same
 # fixed configurations, so normally use a single RECALL_VEC value in this mode.
 # BEAM_VEC=(334 153 99 71 45 33 21 15 11 6) # for BAREBONES
-# BEAM_VEC=(334 145 91 62 43 29 19 13 8 4) # for CBT-80
 
 # BEAM_VEC=(334 151 99 70 44 33 21 15 11 6)
 # BEAM_VEC=(305 130 81 55 38 26 17 12 8 4)
@@ -134,7 +129,6 @@ SEARCH_ARGS=(
   --method "SWARM-BARE"
   -m "${WORKERS_VEC[@]}"
   -t "${TEAM_VEC[@]}"
-  -M "${TALLY_VEC[@]}"
   -b "$START_BEAM_WIDTH"
   -o "$RESULTS_DIR"
 )

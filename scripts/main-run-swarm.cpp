@@ -109,18 +109,10 @@ int main(int argc, char** argv) {
   app.add_option("--vec_b", vec_beam_width,
                  "one beam width per (-m, -t) configuration; non-empty avoids optimization");
 
-  /* termination options */
-  std::vector<size_t> vec_max_tally = {0};
-  app.add_option("-M", vec_max_tally, "vec_max_tally");
   CLI11_PARSE(app, argc, argv);
 
   if (vec_num_threads_per_team.size() != vec_num_teams.size()) {
     fprintf(stderr, "--num_threads and --num_teams must have the same number of values\n");
-    return 2;
-  }
-  if (vec_max_tally.size() != 1 &&
-      vec_max_tally.size() != vec_num_threads_per_team.size()) {
-    fprintf(stderr, "-M must have either one value or one value per thread configuration\n");
     return 2;
   }
   if (!vec_beam_width.empty() &&
@@ -214,15 +206,6 @@ int main(int argc, char** argv) {
     engine.reset();
     engine.SP->beam_width = beam_width;
 
-    if (engine.SP->max_tally == 0) {
-      engine.SP->max_beam_width = beam_width;
-    } else {
-      engine.SP->max_beam_width = 2 * beam_width;
-      if (engine.SP->max_beam_width < engine.k) {
-        engine.SP->max_beam_width = engine.k;
-      }
-    }
-
     /* prep the queries */
     std::vector<const float*> queries = engine.queries->row_pointers();
 
@@ -271,9 +254,6 @@ int main(int argc, char** argv) {
       results.threads_per_query = engine.num_threads_per_team;
       searcher.spawn_threads(engine.num_threads_per_team, engine.num_teams); 
 
-      /* set termination condition */
-      engine.SP->max_tally = vec_max_tally.size() == 1 ? vec_max_tally[0] : vec_max_tally[ii];
-
       /* optimization process */
       if (vec_beam_width.size() == 0) {
 
@@ -297,9 +277,7 @@ int main(int argc, char** argv) {
         std::string search_params_id = method_name
                     + "-w-" + std::to_string(engine.num_threads_per_team) 
                     + "-t-" + std::to_string(engine.num_teams)
-                    + "-b-" + std::to_string(engine.SP->beam_width)
-                    + "-B-" + std::to_string(engine.SP->max_beam_width)
-                    + "-M-" + std::to_string(engine.SP->max_tally);
+                    + "-b-" + std::to_string(engine.SP->beam_width);
         auto row_str = results.save_results_row(search_params_id);
         printf("%s\n", row_str.c_str());
         fflush(stdout);
@@ -327,9 +305,7 @@ int main(int argc, char** argv) {
         std::string search_params_id = method_name
                     + "-w-" + std::to_string(engine.num_threads_per_team)
                     + "-t-" + std::to_string(engine.num_teams)
-                    + "-b-" + std::to_string(engine.SP->beam_width)
-                    + "-B-" + std::to_string(engine.SP->max_beam_width)
-                    + "-M-" + std::to_string(engine.SP->max_tally);
+                    + "-b-" + std::to_string(engine.SP->beam_width);
         auto row_str = results.save_results_row(search_params_id);
         printf("%s\n", row_str.c_str());
         fflush(stdout);

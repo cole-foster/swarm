@@ -15,7 +15,7 @@
   are pinned using the same worker-number-to-CPU-number convention as search.
 - Added first-touch initialization for search state. Each pinned worker creates
   its own thread context and beam, while each pinned team leader creates the
-  team's visited bitset, barriers, tally, query state, beam views, and merge
+  team's visited bitset, barriers, query state, beam views, and merge
   workspace.
 - Replaced indirect distance dispatch with compact inline L2 and inner-product
   kernels. Runtime metric selection occurs outside the hot traversal, with
@@ -24,9 +24,6 @@
   headers.
 
 ## Remaining priorities
-
-### Consensus-Based Termination
-Need to improve the consensus-based termination. It should work-- beam size significantly decreases-- but the doubling of max beam width hurts the sorting/queue maintanence costs. Need to find a better solution, e.g., adding some % of additional beam width (say, 20%), increasing b=10 to b=12 or b=100 to b=120. Figure out a good plan, need to improve this. 
 
 ### Two-Stage Search
 Need to re-add the two-stage search. Also consider other approaches, investigate different start node selection approaches. 

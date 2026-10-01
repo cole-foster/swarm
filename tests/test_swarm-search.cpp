@@ -84,6 +84,50 @@ TEST_CASE("OpenMP beam search reuses one visited list per configured team") {
   CHECK_THROWS_AS(searcher.search_beam(queries, repeated_results, latencies), std::runtime_error);
 }
 
+TEST_CASE("Swarm workers stop at their local beam width") {
+  constexpr size_t n = 8;
+  constexpr size_t dimension = 1;
+  constexpr size_t degree = n - 1;
+  constexpr size_t stride = degree + 1;
+
+  std::vector<data_t> data(n);
+  std::vector<index_t> graph_data(n * stride);
+  for (index_t node = 0; node < n; ++node) {
+    data[node] = static_cast<data_t>(node);
+    graph_data[node * stride] = degree;
+    size_t position = node * stride + 1;
+    for (index_t neighbor = 0; neighbor < n; ++neighbor) {
+      if (neighbor != node) graph_data[position++] = neighbor;
+    }
+  }
+
+  Dataset dataset(data.data(), n, dimension, DistanceType::L2);
+  Graph graph(graph_data.data(), n, degree);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.set_start_nodes(0, {0});
+  searcher.SP_.k = 3;
+  searcher.SP_.beam_width = 1;
+
+  // Starting at the exact nearest neighbor keeps every discovered candidate
+  // after beam position zero, so the next iteration reaches the width cutoff.
+  const data_t query[dimension] = {0.0f};
+  const std::vector<const data_t*> queries = {query};
+  std::vector<std::vector<pair_t>> results;
+  std::vector<double> latencies;
+
+  searcher.spawn_threads(1, 1);
+  searcher.metrics_hops_.store(0);
+  searcher.metrics_distance_computations_.store(0);
+  searcher.search(queries, results, latencies);
+
+  // One initialization hop plus exactly one graph expansion.
+  CHECK(searcher.metrics_hops_.load() == 2);
+  CHECK(searcher.metrics_distance_computations_.load() == n);
+  REQUIRE(results.size() == 1);
+  REQUIRE(results[0].size() == searcher.SP_.k);
+  searcher.kill_threads();
+}
+
 TEST_CASE("SwarmSearch returns sorted unique results") {
   constexpr size_t n = 24;
   constexpr size_t dimension = 1;
@@ -107,7 +151,6 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
   searcher.set_start_nodes(0, {0});
   searcher.SP_.k = 3;
   searcher.SP_.beam_width = 8;
-  searcher.SP_.max_beam_width = 8;
 
   const std::vector<index_t> query_ids = {3, 11, 20};
   std::vector<const data_t*> queries;
@@ -130,7 +173,6 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
       REQUIRE(initialized_pool.team_info_[team_id] != nullptr);
       const TeamContext& team = *initialized_pool.team_info_[team_id];
       CHECK(team.query_id_.load() == team_id);
-      CHECK(team.tally_.load() == 0);
       REQUIRE(team.search_beams_.size() == 2);
       for (size_t thread = 0; thread < 2; ++thread) {
         const size_t global_thread = team_id * 2 + thread;
@@ -214,7 +256,6 @@ TEST_CASE("runtime IP dispatch reaches both beam and swarm traversals") {
   searcher.set_start_nodes(0, {0});
   searcher.SP_.k = 3;
   searcher.SP_.beam_width = n;
-  searcher.SP_.max_beam_width = n;
 
   const data_t query[dimension] = {1.0f, 0.0f};
   const std::vector<const data_t*> queries = {query};

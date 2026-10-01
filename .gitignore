@@ -5,3 +5,4 @@ bin/
 Testing/
 *.log
 out/
+build-stats/
