@@ -1,3 +1,5 @@
+#pragma once
+
 ///@file swarm-search.hpp
 ///@author Cole Foster (cole_foster@brown.edu)
 ///@brief
@@ -26,6 +28,13 @@ struct ThreadContext;
 struct TeamContext;
 struct ThreadPool;
 class SwarmSearch;
+
+#ifdef RECORD_WORKER_METRICS
+struct PerWorkerQueryStats {
+  size_t distance_computations{0};
+  uint64_t latency_nanoseconds{0};
+};
+#endif
 
 // MARK: THREAD CXT
 // Per-thread struct to hold data, persistent across searches
@@ -94,6 +103,9 @@ struct ThreadPool {
   const std::vector<const data_t*>* queries_{};
   std::vector<std::vector<pair_t>>* results_{};
   std::vector<double>* latencies_{};
+#ifdef RECORD_WORKER_METRICS
+  std::vector<PerWorkerQueryStats> per_worker_query_stats_{};
+#endif
 };  // struct ThreadPool
 
 // MARK: SEARCH PARAMS
@@ -139,10 +151,10 @@ class SwarmSearch {
   void search(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
               std::vector<double>& latencies);
   template <DistanceType Metric>
-  void swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes, SearchBeam& beam,
-                        AtomicVisitedBitset& visited) const;
+  size_t swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes, SearchBeam& beam,
+                          AtomicVisitedBitset& visited) const;
   template <DistanceType Metric, ThresholdMode Mode>
-  void internal_swarm_search_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const;
+  size_t internal_swarm_search_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const;
 
   // getters
   inline size_t get_dataset_size() const { return dataset_size_; }
@@ -152,6 +164,9 @@ class SwarmSearch {
     return;
   }
   inline const std::vector<index_t>* get_start_nodes(size_t id) const { return &start_nodes_[id]; }
+#ifdef RECORD_WORKER_METRICS
+  const std::vector<PerWorkerQueryStats>& get_per_worker_query_stats() const;
+#endif
 
   // metrics
   mutable std::atomic<size_t> metrics_hops_{0};

@@ -271,6 +271,12 @@ void ThreadPool::search(const std::vector<const data_t*>& queries, worker_fn_t w
   results_ = &results;
   latencies.resize(num_queries_);
   latencies_ = &latencies;
+#ifdef RECORD_WORKER_METRICS
+  if (num_queries_ > std::numeric_limits<size_t>::max() / num_threads_) {
+    throw std::length_error("Per-worker metrics size exceeds size_t range");
+  }
+  per_worker_query_stats_.assign(static_cast<size_t>(num_queries_) * num_threads_, {});
+#endif
 
   WorkerStartGate gate;
   std::vector<WorkerLaunchTask> launch_tasks;
@@ -315,5 +321,14 @@ void SwarmSearch::kill_threads() {
   if (thread_pool_) delete thread_pool_;
   thread_pool_ = nullptr;
 }
+
+#ifdef RECORD_WORKER_METRICS
+const std::vector<PerWorkerQueryStats>& SwarmSearch::get_per_worker_query_stats() const {
+  if (!thread_pool_) {
+    throw std::runtime_error("ERROR: SwarmSearch, threads not initialized");
+  }
+  return thread_pool_->per_worker_query_stats_;
+}
+#endif
 
 }  // namespace swarm

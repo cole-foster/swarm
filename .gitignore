@@ -6,3 +6,4 @@ Testing/
 *.log
 out/
 build-stats/
+build-worker-metrics/

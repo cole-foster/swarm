@@ -28,6 +28,12 @@ add_library(swarm STATIC ${SOURCES})
 target_include_directories(swarm PUBLIC include)
 target_link_libraries(swarm PUBLIC OpenMP::OpenMP_CXX)
 
+option(RECORD_WORKER_METRICS
+       "Record per-query, per-worker Swarm search metrics" OFF)
+if(RECORD_WORKER_METRICS)
+	target_compile_definitions(swarm PUBLIC RECORD_WORKER_METRICS)
+endif()
+
 # add the scripts
 add_subdirectory(scripts)
 

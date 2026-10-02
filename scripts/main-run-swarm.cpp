@@ -305,6 +305,12 @@ int main(int argc, char** argv) {
     }
     auto row_str = results.save_results_row(search_params_id);
     printf("%s\n", row_str.c_str());
+#ifdef SWARM_METRICS_RUNNER
+    const size_t total_threads = engine.num_threads_per_team * engine.num_teams;
+    ProcessWorkerMetrics worker_metrics(total_threads, engine.num_threads_per_team, engine.num_teams,
+                                        engine.num_queries);
+    worker_metrics.process_and_print(engine.searcher->get_per_worker_query_stats(), search_params_id);
+#endif
     fflush(stdout);
   };
 

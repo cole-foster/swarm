@@ -67,3 +67,23 @@ Result CSVs use a `beam_width` parameter column for standard runs and a `gamma`
 parameter column for adaptive runs. Each row records the optimized or explicitly
 selected value. Adaptive swarm result identifiers also record the threshold
 mode. `scripts/test-adaptive.sh` sweeps all six modes without rebuilding.
+
+#### Per-worker metrics
+
+Per-query, per-worker distance counts and search latency are available in a
+separate instrumented build:
+
+```sh
+cmake -S . -B build-worker-metrics \
+  -DRECORD_WORKER_METRICS=ON \
+  -DSWARM_ENABLE_TESTS=ON
+cmake --build build-worker-metrics -j
+ctest --test-dir build-worker-metrics --output-on-failure
+```
+
+Run `build-worker-metrics/scripts/run_swarm_metrics` with the same arguments as
+`run_swarm`. The runner prints mean and critical-worker latency, pooled
+within-query standard deviations, and p50/p95 distance and latency imbalance
+for each saved search configuration. Timing covers `swarm_init_beam_()` and
+`internal_swarm_search_()` but excludes barriers and result merging. Builds
+without `RECORD_WORKER_METRICS` do not allocate or collect these records.

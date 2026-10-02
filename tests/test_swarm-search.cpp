@@ -249,6 +249,84 @@ TEST_CASE("Swarm start-node claims remove duplicates within and across worker be
   searcher.kill_threads();
 }
 
+#ifdef RECORD_WORKER_METRICS
+TEST_CASE("Worker metrics use query-major global worker slots") {
+  constexpr size_t n = 8;
+  constexpr size_t dimension = 1;
+  constexpr size_t degree = n - 1;
+  constexpr size_t stride = degree + 1;
+  constexpr size_t workers_per_team = 2;
+  constexpr size_t num_teams = 2;
+  constexpr size_t total_threads = workers_per_team * num_teams;
+
+  std::vector<data_t> data(n);
+  std::vector<index_t> graph_data(n * stride);
+  for (index_t node = 0; node < n; ++node) {
+    data[node] = static_cast<data_t>(node);
+    graph_data[node * stride] = degree;
+    size_t position = node * stride + 1;
+    for (index_t neighbor = 0; neighbor < n; ++neighbor) {
+      if (neighbor != node) graph_data[position++] = neighbor;
+    }
+  }
+
+  Dataset dataset(data.data(), n, dimension, DistanceType::L2);
+  Graph graph(graph_data.data(), n, degree);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.set_start_nodes(0, {0});
+  searcher.set_start_nodes(1, {n - 1});
+  searcher.SP_.k = 1;
+  searcher.SP_.beam_width = 2;
+
+  const std::vector<const data_t*> queries = {
+      dataset.get_index_data_ptr(0), dataset.get_index_data_ptr(1), dataset.get_index_data_ptr(2),
+      dataset.get_index_data_ptr(5), dataset.get_index_data_ptr(6), dataset.get_index_data_ptr(7),
+  };
+  std::vector<std::vector<pair_t>> results;
+  std::vector<double> latencies;
+
+  searcher.spawn_threads(workers_per_team, num_teams);
+  searcher.metrics_distance_computations_.store(0);
+  searcher.search(queries, results, latencies);
+
+  const std::vector<PerWorkerQueryStats>& stats = searcher.get_per_worker_query_stats();
+  REQUIRE(stats.size() == queries.size() * total_threads);
+  size_t recorded_distances = 0;
+  size_t recorded_workers = 0;
+  for (size_t query = 0; query < queries.size(); ++query) {
+    size_t active_teams = 0;
+    for (size_t team = 0; team < num_teams; ++team) {
+      size_t active_workers = 0;
+      for (size_t worker = 0; worker < workers_per_team; ++worker) {
+        const size_t global_worker = team * workers_per_team + worker;
+        const PerWorkerQueryStats& record = stats[query * total_threads + global_worker];
+        if (record.latency_nanoseconds != 0) {
+          ++active_workers;
+          ++recorded_workers;
+          recorded_distances += record.distance_computations;
+        } else {
+          CHECK(record.distance_computations == 0);
+        }
+      }
+      if (active_workers != 0) {
+        ++active_teams;
+        CHECK(active_workers == workers_per_team);
+      }
+    }
+    CHECK(active_teams == 1);
+  }
+  CHECK(recorded_workers == queries.size() * workers_per_team);
+  CHECK(recorded_distances == searcher.metrics_distance_computations_.load());
+
+  const std::vector<const data_t*> one_query = {queries.front()};
+  searcher.search(one_query, results, latencies);
+  CHECK(searcher.get_per_worker_query_stats().size() == total_threads);
+
+  searcher.kill_threads();
+  CHECK_THROWS_AS(searcher.get_per_worker_query_stats(), std::runtime_error);
+}
+#endif
+
 TEST_CASE("Aggregate threshold modes select distinct traversal bounds") {
   constexpr data_t data[] = {1.0f, 2.0f, 10.0f, 11.0f};
   constexpr index_t graph_data[] = {

@@ -115,7 +115,16 @@ void* thread_main(void* arg) {
   uint q = query_id.load(std::memory_order_relaxed);
   while (q < pool.num_queries_) {
     const data_t* query = (*pool.queries_)[q];
-    searcher.swarm_init_beam_<Metric>(query, start_nodes, ctx.search_beam_, team_list);
+#ifdef RECORD_WORKER_METRICS
+    const auto init_start = clock::now();
+#endif
+    const size_t init_distances =
+        searcher.swarm_init_beam_<Metric>(query, start_nodes, ctx.search_beam_, team_list);
+#ifdef RECORD_WORKER_METRICS
+    const auto init_end = clock::now();
+#else
+    (void)init_distances;
+#endif
 
     // Publish every initial rank before traversal. This also prevents a fast
     // worker from claiming another worker's uninitialized start as a neighbor.
@@ -125,7 +134,28 @@ void* thread_main(void* arg) {
     }
     pthread_barrier_wait(barrier);
 
-    searcher.internal_swarm_search_<Metric, Mode>(query, ctx.search_beam_, ctx);
+#ifdef RECORD_WORKER_METRICS
+    const auto internal_start = clock::now();
+#endif
+    const size_t internal_distances =
+        searcher.internal_swarm_search_<Metric, Mode>(query, ctx.search_beam_, ctx);
+#ifdef RECORD_WORKER_METRICS
+    const auto internal_end = clock::now();
+    const auto init_nanoseconds =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(init_end - init_start).count();
+    const auto internal_nanoseconds =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(internal_end - internal_start).count();
+    const size_t global_worker_id = team_id * pool.num_threads_per_team_ + thread_id;
+    PerWorkerQueryStats& stats =
+        pool.per_worker_query_stats_[static_cast<size_t>(q) * pool.num_threads_ + global_worker_id];
+    stats.distance_computations = init_distances + internal_distances;
+    const auto total_nanoseconds = init_nanoseconds + internal_nanoseconds;
+    // Zero marks an inactive team slot in the query-major metrics array.
+    stats.latency_nanoseconds =
+        total_nanoseconds > 0 ? static_cast<uint64_t>(total_nanoseconds) : uint64_t{1};
+#else
+    (void)internal_distances;
+#endif
     pthread_barrier_wait(barrier);
 
     // team leader saves result and increments thread
@@ -150,8 +180,8 @@ void* thread_main(void* arg) {
 // MARK: START
 /* initialize beam: explore all given nodes */
 template <DistanceType Metric>
-void SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes, SearchBeam& beam,
-                                   AtomicVisitedBitset& visited) const {
+size_t SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes, SearchBeam& beam,
+                                     AtomicVisitedBitset& visited) const {
   beam.clear();
   const bool adaptive = SP_.gamma != MAX_FLOAT;
   size_t local_distances = 0;
@@ -170,11 +200,12 @@ void SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<index_
   metrics_distance_computations_.fetch_add(local_distances);
   metrics_hops_.fetch_add(1);
 #endif
+  return local_distances;
 }
 
 // MARK: SEARCH
 template <DistanceType Metric, ThresholdMode Mode>
-void SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const {
+size_t SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const {
   const size_t team_id = ctx.team_id_;
   TeamContext& team = *ctx.thread_pool_->team_info_[team_id];
   AtomicVisitedBitset& team_list = team.visited_;
@@ -246,6 +277,7 @@ void SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam, 
 #endif
 
   beam.truncate(SP_.k);
+  return local_distances;
 }
 
 };  // namespace swarm
