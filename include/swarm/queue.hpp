@@ -111,13 +111,15 @@ class SearchBeam {
     if (next_ > queue_.size()) next_ = queue_.size();
   }
 
-  inline void prune(float threshold) {
+  inline void prune(float threshold, size_t minimum_size = 0) {
     const auto first_farther = std::upper_bound(
         queue_.begin(), queue_.end(), threshold,
         [](float distance, const Candidate& candidate) {
           return distance < candidate.dist;
         });
-    queue_.erase(first_farther, queue_.end());
+    const size_t threshold_size = static_cast<size_t>(first_farther - queue_.begin());
+    const size_t retained_size = std::max(threshold_size, std::min(minimum_size, queue_.size()));
+    queue_.erase(queue_.begin() + static_cast<std::ptrdiff_t>(retained_size), queue_.end());
     if (next_ > queue_.size()) next_ = queue_.size();
   }
   inline void reset_marks() {

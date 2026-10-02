@@ -10,6 +10,7 @@
 
 #include <atomic>
 #include <memory>
+#include <vector>
 #include <swarm/common.hpp>
 #include <swarm/dataset.hpp>
 #include <swarm/graph.hpp>
@@ -36,6 +37,7 @@ struct ThreadContext {
   size_t thread_id_{0};
   size_t team_id_{0};
   SearchBeam search_beam_{};  // the beam
+  std::vector<float> threshold_scratch_{};
 
   ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool, size_t thread_id, size_t team_id);
   ThreadContext(const ThreadContext&) = delete;

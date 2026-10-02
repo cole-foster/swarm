@@ -120,3 +120,24 @@ TEST_CASE("SearchBeam prune removes only candidates beyond the threshold") {
   CHECK(beam.size() == 2);
   CHECK(beam.get_next_and_mark() == beam.size());
 }
+
+TEST_CASE("SearchBeam pruning can preserve a minimum ranked prefix") {
+  SearchBeam beam;
+  for (index_t id = 1; id <= 6; ++id) {
+    beam.insert(id, static_cast<float>(id));
+  }
+
+  beam.prune(2.0f, 4);
+  REQUIRE(beam.size() == 4);
+  CHECK(beam.get_distance_at(0) == doctest::Approx(1.0f));
+  CHECK(beam.get_distance_at(3) == doctest::Approx(4.0f));
+
+  // A threshold retaining more than the minimum remains authoritative.
+  beam.clear();
+  for (index_t id = 1; id <= 6; ++id) {
+    beam.insert(id, static_cast<float>(id));
+  }
+  beam.prune(5.0f, 4);
+  REQUIRE(beam.size() == 5);
+  CHECK(beam.get_distance_at(4) == doctest::Approx(5.0f));
+}

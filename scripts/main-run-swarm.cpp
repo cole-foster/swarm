@@ -109,7 +109,7 @@ int main(int argc, char** argv) {
   app.add_option("--vec_g", vec_gamma, "adaptive gamma values to sweep");
   std::string threshold_mode_name = "BEST";
   CLI::Option* threshold_mode_option = app.add_option("--threshold_mode,--dk-mode", threshold_mode_name,
-                                                      "adaptive swarm bound: OWN_K, MIN_K, MAX_KW, or BEST");
+                                                      "adaptive swarm bound: OWN_K, MIN_K, MAX_KW, BEST, RANK, or EXACT");
 
   CLI11_PARSE(app, argc, argv);
 

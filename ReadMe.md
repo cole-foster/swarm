@@ -34,12 +34,19 @@ build/scripts/run_swarm ... --gamma 0.2 --threshold_mode BEST
 The supported swarm modes are `OWN_K` (the worker's kth distance), `MIN_K`
 (the minimum kth distance across workers), `MAX_KW` (the maximum worker-local
 distance at rank `ceil(k / workers)`, capped by the requesting worker's own kth
-distance), and `BEST` (the minimum of `MIN_K` and `MAX_KW`). The per-worker cap
-allows an ongoing worker to terminate even when an already-idle worker ended
-with a distant local rank. The beam-width termination is disabled, and
-candidates beyond the current distance threshold are not retained. The
-implementation uses the distance reported by the configured metric; L2
-currently reports squared Euclidean distance.
+distance), and `BEST` (the minimum of `MIN_K` and `MAX_KW`). `RANK` generalizes
+these bounds: for each useful contributor count `m`, it selects the mth-smallest
+worker distance at local rank `ceil(k / m)` and uses the minimum selected value.
+`EXACT` selects the kth-smallest distance from all published worker prefixes.
+The values may be stale while workers run, but remain conservative because
+each local rank only decreases.
+
+The per-worker `MAX_KW` cap allows an ongoing worker to terminate even when an
+already-idle worker ended with a distant local rank. Adaptive pruning always
+retains each worker's first `k` candidates so published ranks remain monotonic;
+candidates beyond both the current threshold and this ranked prefix are
+discarded. The implementation uses the distance reported by the configured
+metric; L2 currently reports squared Euclidean distance.
 
 Use `--vec_g 0.0 0.1 0.2` to benchmark several gamma values. `--gamma` and
 `--vec_g` are mutually exclusive, and adaptive options cannot be combined with
@@ -59,4 +66,4 @@ bypass optimization and evaluate explicit gamma values.
 Result CSVs use a `beam_width` parameter column for standard runs and a `gamma`
 parameter column for adaptive runs. Each row records the optimized or explicitly
 selected value. Adaptive swarm result identifiers also record the threshold
-mode. `scripts/test-adaptive.sh` sweeps all four modes without rebuilding.
+mode. `scripts/test-adaptive.sh` sweeps all six modes without rebuilding.

@@ -21,6 +21,14 @@
 namespace swarm {
 namespace {
 
+size_t checked_scratch_size(size_t num_workers, size_t k) {
+  if (k == 0) throw std::invalid_argument("Swarm thread pool requires k greater than zero");
+  if (num_workers > std::numeric_limits<size_t>::max() / k) {
+    throw std::length_error("Adaptive threshold scratch size overflow");
+  }
+  return num_workers * k;
+}
+
 void create_pinned_thread(pthread_t* thread, size_t cpu_id, void* (*entry_point)(void*), void* argument) {
 #ifdef _PIN_THREADS
   if (cpu_id >= CPU_SETSIZE) {
@@ -182,11 +190,13 @@ ThreadContext::ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_poo
     : searcher_(searcher),
       thread_pool_(thread_pool),
       thread_id_(thread_id),
-      team_id_(team_id) {}
+      team_id_(team_id),
+      threshold_scratch_(
+          checked_scratch_size(thread_pool->num_threads_per_team_, searcher->get_search_params().k)) {}
 
 TeamContext::TeamContext(size_t dataset_size, size_t num_threads, uint initial_query_id, size_t result_capacity)
     : visited_(dataset_size),
-      leaderboard_(num_threads),
+      leaderboard_(num_threads, result_capacity),
       query_id_(initial_query_id) {
   const int error = pthread_barrier_init(&barrier_, nullptr, static_cast<unsigned>(num_threads));
   if (error != 0) {

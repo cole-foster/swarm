@@ -48,8 +48,8 @@ START_BEAM_WIDTH=4
 # directly. Leave empty to use the fixed beam-width recall tuner.
 # GAMMA=""
 GAMMA="0.2"
-# Adaptive swarm bound: OWN_K, MIN_K, MAX_KW, or BEST.
-THRESHOLD_MODE="MAX_KW"
+# Adaptive swarm bound: OWN_K, MIN_K, MAX_KW, BEST, RANK, or EXACT.
+THRESHOLD_MODE="RANK"
 
 
 # Leave empty to optimize beam width for RECALL_VEC. When populated, this must

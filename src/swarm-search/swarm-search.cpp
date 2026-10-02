@@ -38,6 +38,11 @@ void SwarmSearch::search(const std::vector<const data_t*>& queries, std::vector<
                          std::vector<double>& latencies) {
   if (!thread_pool_) throw std::runtime_error("ERROR: SwarmSearch, threads not initialized");
   if (SP_.k == 0) throw std::invalid_argument("Search k must be greater than zero");
+  if (thread_pool_->team_info_.empty() ||
+      SP_.k != thread_pool_->team_info_.front()->leaderboard_.rank_count()) {
+    throw std::invalid_argument(
+        "Search k changed after spawning the swarm thread pool; respawn threads after changing k");
+  }
   if (SP_.gamma != MAX_FLOAT && (!std::isfinite(SP_.gamma) || SP_.gamma < 0.0f)) {
     throw std::invalid_argument("Adaptive search gamma must be finite and nonnegative");
   }
@@ -63,6 +68,10 @@ void SwarmSearch::search_swarm_impl_(const std::vector<const data_t*>& queries,
       return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::MAX_KW>, results, latencies);
     case ThresholdMode::BEST:
       return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::BEST>, results, latencies);
+    case ThresholdMode::RANK:
+      return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::RANK>, results, latencies);
+    case ThresholdMode::EXACT:
+      return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::EXACT>, results, latencies);
   }
   throw std::invalid_argument("Unknown adaptive threshold mode");
 }
@@ -111,9 +120,8 @@ void* thread_main(void* arg) {
     // Publish every initial rank before traversal. This also prevents a fast
     // worker from claiming another worker's uninitialized start as a neighbor.
     if (SP.gamma != MAX_FLOAT) {
-      const size_t kw_rank = local_kw_rank(SP.k, pool.num_threads_per_team_);
-      leaderboard.update_k(thread_id, ctx.search_beam_.get_distance_at(SP.k - 1));
-      leaderboard.update_kw(thread_id, ctx.search_beam_.get_distance_at(kw_rank - 1));
+      leaderboard.update(thread_id, ctx.search_beam_.size(),
+                         [&ctx](size_t rank) { return ctx.search_beam_.get_distance_at(rank); });
     }
     pthread_barrier_wait(barrier);
 
@@ -176,10 +184,7 @@ void SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam, 
   size_t local_hops = 0;
   const bool adaptive = SP_.gamma != MAX_FLOAT;
   const size_t fixed_beam_size = std::max(SP_.k, SP_.beam_width);
-  const size_t num_workers = ctx.thread_pool_->num_threads_per_team_;
-  const size_t kw_rank = local_kw_rank(SP_.k, num_workers);
-  float published_k = adaptive ? beam.get_distance_at(SP_.k - 1) : MAX_FLOAT;
-  float published_kw = adaptive ? beam.get_distance_at(kw_rank - 1) : MAX_FLOAT;
+  std::vector<float>& threshold_scratch = ctx.threshold_scratch_;
 
   // reset the beam
   if (!adaptive) beam.truncate(fixed_beam_size);
@@ -194,10 +199,10 @@ void SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam, 
     const float current_distance = beam.get_distance_at(beam_pos);
     float threshold = MAX_FLOAT;
     if (adaptive) {
-      const float dk = leaderboard.get_upperbound<Mode>(ctx.thread_id_);
+      const float dk = leaderboard.get_upperbound<Mode>(ctx.thread_id_, threshold_scratch);
       threshold = (1.0f + SP_.gamma) * dk;
       if (current_distance > threshold) break;
-      beam.prune(threshold);
+      beam.prune(threshold, SP_.k);
     } else if (beam_pos >= SP_.beam_width) {
       break;
     }
@@ -209,6 +214,7 @@ void SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam, 
     // visit the neighbors
     index_t num_neighbors;
     const index_t* neighbors = get_neighbors_(current_node, num_neighbors);
+    bool beam_changed = false;
     for (index_t i = 0; i < num_neighbors; i++) {
       if (SP_.max_neighbors > 0 && i >= SP_.max_neighbors) break;
 
@@ -220,7 +226,7 @@ void SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam, 
       local_distances++;
       if (adaptive) {
         if (neighbor_dist > threshold) continue;
-        beam.insert(neighbor_node, neighbor_dist);
+        beam_changed |= beam.insert(neighbor_node, neighbor_dist);
       } else {
         beam.insert_bounded(neighbor_node, neighbor_dist, fixed_beam_size);
       }
@@ -228,17 +234,9 @@ void SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam, 
 
     // Publish rank changes only after the iteration. The next iteration reads
     // a fresh team bound before checking termination and pruning.
-    if (adaptive) {
-      const float current_k = beam.get_distance_at(SP_.k - 1);
-      const float current_kw = beam.get_distance_at(kw_rank - 1);
-      if (current_k != published_k) {
-        leaderboard.update_k(ctx.thread_id_, current_k);
-        published_k = current_k;
-      }
-      if (current_kw != published_kw) {
-        leaderboard.update_kw(ctx.thread_id_, current_kw);
-        published_kw = current_kw;
-      }
+    if (adaptive && beam_changed) {
+      leaderboard.update(ctx.thread_id_, beam.size(),
+                         [&beam](size_t rank) { return beam.get_distance_at(rank); });
     }
   }
 

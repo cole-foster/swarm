@@ -163,7 +163,8 @@ TEST_CASE("Adaptive termination replaces beam-width termination in both search p
 
   searcher.spawn_threads(1, 1);
   for (const ThresholdMode mode :
-       {ThresholdMode::OWN_K, ThresholdMode::MIN_K, ThresholdMode::MAX_KW, ThresholdMode::BEST}) {
+       {ThresholdMode::OWN_K, ThresholdMode::MIN_K, ThresholdMode::MAX_KW,
+        ThresholdMode::BEST, ThresholdMode::RANK, ThresholdMode::EXACT}) {
     searcher.SP_.threshold_mode = mode;
     searcher.search(queries, swarm_results, latencies);
     REQUIRE(swarm_results.size() == 1);
@@ -199,6 +200,26 @@ TEST_CASE("Adaptive gamma validation rejects negative and non-finite values") {
   CHECK_THROWS_AS(searcher.search(queries, results, latencies), std::invalid_argument);
   searcher.SP_.gamma = std::numeric_limits<float>::infinity();
   CHECK_THROWS_AS(searcher.search(queries, results, latencies), std::invalid_argument);
+  searcher.kill_threads();
+}
+
+TEST_CASE("Swarm k is fixed for the lifetime of its thread pool") {
+  constexpr data_t data[] = {0.0f, 1.0f};
+  constexpr index_t graph_data[] = {1, 1, 1, 0};
+  Dataset dataset(data, 2, 1, DistanceType::L2);
+  Graph graph(graph_data, 2, 1);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.set_start_nodes(0, {0});
+  searcher.SP_.k = 1;
+  searcher.spawn_threads(1, 1);
+
+  searcher.SP_.k = 2;
+  const std::vector<const data_t*> queries = {data};
+  std::vector<std::vector<pair_t>> results;
+  std::vector<double> latencies;
+  CHECK_THROWS_WITH_AS(searcher.search(queries, results, latencies),
+                       "Search k changed after spawning the swarm thread pool; respawn threads after changing k",
+                       std::invalid_argument);
   searcher.kill_threads();
 }
 
@@ -252,6 +273,8 @@ TEST_CASE("Aggregate threshold modes select distinct traversal bounds") {
       {ThresholdMode::MIN_K, 4},   // The shared bound is 4.
       {ThresholdMode::MAX_KW, 5},  // max(rank-1) is 100.
       {ThresholdMode::BEST, 4},    // min(4, 100) is 4.
+      {ThresholdMode::RANK, 4},    // m=1 selects the minimum local kth distance.
+      {ThresholdMode::EXACT, 4},   // The collective second distance is 4.
   };
 
   for (const auto& [mode, hops] : expected_hops) {
@@ -303,7 +326,8 @@ TEST_CASE("All aggregate modes handle multiple workers and query-order changes")
   std::vector<double> latencies;
 
   for (const ThresholdMode mode :
-       {ThresholdMode::OWN_K, ThresholdMode::MIN_K, ThresholdMode::MAX_KW, ThresholdMode::BEST}) {
+       {ThresholdMode::OWN_K, ThresholdMode::MIN_K, ThresholdMode::MAX_KW,
+        ThresholdMode::BEST, ThresholdMode::RANK, ThresholdMode::EXACT}) {
     searcher.SP_.threshold_mode = mode;
     searcher.search(forward_queries, forward_results, latencies);
     searcher.search(reverse_queries, reverse_results, latencies);

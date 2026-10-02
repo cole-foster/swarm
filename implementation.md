@@ -175,26 +175,41 @@ to retain at most `max(k, beam_width)` candidates.
 
 Any finite, nonnegative gamma selects adaptive termination instead. Standalone
 beam search continues to use its own kth candidate distance. Swarm search uses
-a runtime-selected, compile-time-specialized leaderboard bound: `OWN_K` reads
-the worker's kth distance, `MIN_K` takes the minimum kth distance across
-workers, `MAX_KW` takes the maximum worker-local distance at rank
-`ceil(k / workers)` and caps it by the requesting worker's kth distance, and
-`BEST` takes the minimum of the latter two aggregate bounds. This cap prevents
-a distant, already-idle worker from indefinitely relaxing the threshold of a
-worker that is still making progress. `BEST` is the default.
+a runtime-selected, compile-time-specialized leaderboard bound. The leaderboard
+is a logical `workers * k` table of relaxed atomic floats, with cache-line
+separation between worker-owned rows. `OWN_K` reads the worker's kth distance,
+`MIN_K` takes the minimum kth distance across workers, `MAX_KW` takes the
+maximum worker-local distance at rank `ceil(k / workers)` and caps it by the
+requesting worker's kth distance, and `BEST` takes the minimum of the latter
+two aggregate bounds. This cap prevents a distant, already-idle worker from
+indefinitely relaxing the threshold of a worker that is still making progress.
+`BEST` remains the default.
 
-Both aggregate values upper-bound the kth distance in the distinct union of
+`RANK` evaluates the distributed rank-coverage family. For each distinct local
+rank `r = ceil(k / m)`, where `1 <= m <= min(workers, k)`, it selects the
+mth-smallest published rank-r value and returns the minimum such bound.
+Repeated ranks are skipped because later contributor counts cannot improve the
+selection at the same rank. `EXACT` copies the complete logical table and uses
+one `nth_element` to select its kth-smallest value. Each thread owns a reusable
+`workers * k` float scratch array for these selections.
+
+All aggregate values upper-bound the kth distance in the distinct union of
 worker candidates. Missing ranks are represented by `MAX_FLOAT`, so a bound
-does not tighten before it has enough supporting candidates. Leaderboard loads
+does not tighten before it has enough supporting candidates. The shared visited
+bitset ensures candidate IDs are unique across worker beams. Leaderboard loads
 and stores use relaxed atomics: stale observations are acceptable, while every
 slot remains race-free.
 
 At the beginning of an iteration, a worker reads its selected bound and defines
 `threshold = (1 + gamma) * d_k`. A current candidate beyond the threshold
-terminates the worker. Otherwise the queue is pruned once and only neighbors
-within that iteration's fixed threshold are inserted. After processing the
-neighbors, the worker publishes changed kth and `ceil(k / workers)` ranks for
-the next iteration. Beam width does not participate in adaptive mode.
+terminates the worker. Otherwise the queue is pruned once, while retaining at
+least its first `k` candidates, and only neighbors within that iteration's
+fixed threshold are inserted. This makes every local order statistic
+monotonically nonincreasing. After an iteration that inserts a candidate, the
+worker publishes its complete first-k ranked prefix for the next iteration.
+Beam width does not participate in adaptive mode. Because the leaderboard and
+thread scratch are allocated when the pool is spawned, changing `k` requires
+respawning the swarm threads.
 
 For each neighbor successfully claimed in the shared visited list, the worker
 computes its distance before applying the active insertion rule.
