@@ -45,10 +45,10 @@ add_executable(test_merge test_merge.cpp)
 target_link_libraries(test_merge PRIVATE swarm)
 add_test(NAME test_merge COMMAND test_merge)
 
-# Adaptive threshold leaderboard
-add_executable(test_leaderboard test_leaderboard.cpp)
-target_link_libraries(test_leaderboard PRIVATE swarm)
-add_test(NAME test_leaderboard COMMAND test_leaderboard)
+# Adaptive team threshold
+add_executable(test_team_threshold test_team-threshold.cpp)
+target_link_libraries(test_team_threshold PRIVATE swarm)
+add_test(NAME test_team_threshold COMMAND test_team_threshold)
 
 # Evaluation helpers
 add_executable(test_helper test_helper.cpp)

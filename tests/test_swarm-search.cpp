@@ -3,6 +3,7 @@
 #include <doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <swarm/common.hpp>
 #include <swarm/dataset.hpp>
@@ -162,14 +163,9 @@ TEST_CASE("Adaptive termination replaces beam-width termination in both search p
   searcher.kill_beam_threads();
 
   searcher.spawn_threads(1, 1);
-  for (const ThresholdMode mode :
-       {ThresholdMode::OWN_K, ThresholdMode::MIN_K, ThresholdMode::MAX_KW,
-        ThresholdMode::BEST, ThresholdMode::RANK, ThresholdMode::EXACT}) {
-    searcher.SP_.threshold_mode = mode;
-    searcher.search(queries, swarm_results, latencies);
-    REQUIRE(swarm_results.size() == 1);
-    CHECK(swarm_results[0] == expected);
-  }
+  searcher.search(queries, swarm_results, latencies);
+  REQUIRE(swarm_results.size() == 1);
+  CHECK(swarm_results[0] == expected);
   searcher.kill_threads();
 
   REQUIRE(beam_results.size() == 1);
@@ -248,85 +244,7 @@ TEST_CASE("Swarm start-node claims remove duplicates within and across worker be
   searcher.kill_threads();
 }
 
-#ifdef RECORD_WORKER_METRICS
-TEST_CASE("Worker metrics use query-major global worker slots") {
-  constexpr size_t n = 8;
-  constexpr size_t dimension = 1;
-  constexpr size_t degree = n - 1;
-  constexpr size_t stride = degree + 1;
-  constexpr size_t workers_per_team = 2;
-  constexpr size_t num_teams = 2;
-  constexpr size_t total_threads = workers_per_team * num_teams;
-
-  std::vector<data_t> data(n);
-  std::vector<index_t> graph_data(n * stride);
-  for (index_t node = 0; node < n; ++node) {
-    data[node] = static_cast<data_t>(node);
-    graph_data[node * stride] = degree;
-    size_t position = node * stride + 1;
-    for (index_t neighbor = 0; neighbor < n; ++neighbor) {
-      if (neighbor != node) graph_data[position++] = neighbor;
-    }
-  }
-
-  Dataset dataset(data.data(), n, dimension, DistanceType::L2);
-  Graph graph(graph_data.data(), n, degree);
-  SwarmSearch searcher(&dataset, &graph);
-  searcher.set_start_nodes(0, {0});
-  searcher.set_start_nodes(1, {n - 1});
-  searcher.SP_.k = 1;
-  searcher.SP_.beam_width = 2;
-
-  const std::vector<const data_t*> queries = {
-      dataset.get_index_data_ptr(0), dataset.get_index_data_ptr(1), dataset.get_index_data_ptr(2),
-      dataset.get_index_data_ptr(5), dataset.get_index_data_ptr(6), dataset.get_index_data_ptr(7),
-  };
-  std::vector<std::vector<pair_t>> results;
-  std::vector<double> latencies;
-
-  searcher.spawn_threads(workers_per_team, num_teams);
-  searcher.metrics_distance_computations_.store(0);
-  searcher.search(queries, results, latencies);
-
-  const std::vector<PerWorkerQueryStats>& stats = searcher.get_per_worker_query_stats();
-  REQUIRE(stats.size() == queries.size() * total_threads);
-  size_t recorded_distances = 0;
-  size_t recorded_workers = 0;
-  for (size_t query = 0; query < queries.size(); ++query) {
-    size_t active_teams = 0;
-    for (size_t team = 0; team < num_teams; ++team) {
-      size_t active_workers = 0;
-      for (size_t worker = 0; worker < workers_per_team; ++worker) {
-        const size_t global_worker = team * workers_per_team + worker;
-        const PerWorkerQueryStats& record = stats[query * total_threads + global_worker];
-        if (record.latency_nanoseconds != 0) {
-          ++active_workers;
-          ++recorded_workers;
-          recorded_distances += record.distance_computations;
-        } else {
-          CHECK(record.distance_computations == 0);
-        }
-      }
-      if (active_workers != 0) {
-        ++active_teams;
-        CHECK(active_workers == workers_per_team);
-      }
-    }
-    CHECK(active_teams == 1);
-  }
-  CHECK(recorded_workers == queries.size() * workers_per_team);
-  CHECK(recorded_distances == searcher.metrics_distance_computations_.load());
-
-  const std::vector<const data_t*> one_query = {queries.front()};
-  searcher.search(one_query, results, latencies);
-  CHECK(searcher.get_per_worker_query_stats().size() == total_threads);
-
-  searcher.kill_threads();
-  CHECK_THROWS_AS(searcher.get_per_worker_query_stats(), std::runtime_error);
-}
-#endif
-
-TEST_CASE("Aggregate threshold modes select distinct traversal bounds") {
+TEST_CASE("Adaptive swarm uses the team minimum kth distance") {
   constexpr data_t data[] = {1.0f, 2.0f, 10.0f, 11.0f};
   constexpr index_t graph_data[] = {
       1, 0, 1, 1, 1, 2, 1, 3,
@@ -345,30 +263,18 @@ TEST_CASE("Aggregate threshold modes select distinct traversal bounds") {
   std::vector<std::vector<pair_t>> results;
   std::vector<double> latencies;
   const std::vector<pair_t> expected = {{1.0f, 0}, {4.0f, 1}};
-  const std::vector<std::pair<ThresholdMode, size_t>> expected_hops = {
-      {ThresholdMode::OWN_K, 6},   // Both workers expand both starts.
-      {ThresholdMode::MIN_K, 4},   // The shared bound is 4.
-      {ThresholdMode::MAX_KW, 5},  // max(rank-1) is 100.
-      {ThresholdMode::BEST, 4},    // min(4, 100) is 4.
-      {ThresholdMode::RANK, 4},    // m=1 selects the minimum local kth distance.
-      {ThresholdMode::EXACT, 4},   // The collective second distance is 4.
-  };
+  searcher.metrics_hops_.store(0);
+  searcher.metrics_distance_computations_.store(0);
+  searcher.search(queries, results, latencies);
 
-  for (const auto& [mode, hops] : expected_hops) {
-    searcher.SP_.threshold_mode = mode;
-    searcher.metrics_hops_.store(0);
-    searcher.metrics_distance_computations_.store(0);
-    searcher.search(queries, results, latencies);
-
-    REQUIRE(results.size() == 1);
-    CHECK(results[0] == expected);
-    CHECK(searcher.metrics_hops_.load() == hops);
-    CHECK(searcher.metrics_distance_computations_.load() == 4);
-  }
+  REQUIRE(results.size() == 1);
+  CHECK(results[0] == expected);
+  CHECK(searcher.metrics_hops_.load() == 4);
+  CHECK(searcher.metrics_distance_computations_.load() == 4);
   searcher.kill_threads();
 }
 
-TEST_CASE("All aggregate modes handle multiple workers and query-order changes") {
+TEST_CASE("Adaptive team threshold handles multiple workers and query-order changes") {
   constexpr size_t n = 12;
   constexpr size_t dimension = 1;
   constexpr size_t degree = n - 1;
@@ -403,21 +309,16 @@ TEST_CASE("All aggregate modes handle multiple workers and query-order changes")
   std::vector<std::vector<pair_t>> reverse_results;
   std::vector<double> latencies;
 
-  for (const ThresholdMode mode :
-       {ThresholdMode::OWN_K, ThresholdMode::MIN_K, ThresholdMode::MAX_KW,
-        ThresholdMode::BEST, ThresholdMode::RANK, ThresholdMode::EXACT}) {
-    searcher.SP_.threshold_mode = mode;
-    searcher.search(forward_queries, forward_results, latencies);
-    searcher.search(reverse_queries, reverse_results, latencies);
+  searcher.search(forward_queries, forward_results, latencies);
+  searcher.search(reverse_queries, reverse_results, latencies);
 
-    REQUIRE(forward_results.size() == 2);
-    REQUIRE(reverse_results.size() == 2);
-    CHECK(forward_results[0] == reverse_results[1]);
-    CHECK(forward_results[1] == reverse_results[0]);
-    for (size_t query = 0; query < query_ids.size(); ++query) {
-      REQUIRE(forward_results[query].size() == searcher.SP_.k);
-      CHECK(forward_results[query][0].second == query_ids[query]);
-    }
+  REQUIRE(forward_results.size() == 2);
+  REQUIRE(reverse_results.size() == 2);
+  CHECK(forward_results[0] == reverse_results[1]);
+  CHECK(forward_results[1] == reverse_results[0]);
+  for (size_t query = 0; query < query_ids.size(); ++query) {
+    REQUIRE(forward_results[query].size() == searcher.SP_.k);
+    CHECK(forward_results[query][0].second == query_ids[query]);
   }
   searcher.kill_threads();
 }
@@ -465,9 +366,7 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
       REQUIRE(initialized_pool.team_info_[team_id] != nullptr);
       const TeamContext& team = *initialized_pool.team_info_[team_id];
       CHECK(team.query_id_.load() == team_id);
-      CHECK(team.leaderboard_.size() == 2);
-      CHECK(team.leaderboard_.get_min_k() == MAX_FLOAT);
-      CHECK(team.leaderboard_.get_max_kw(0) == MAX_FLOAT);
+      CHECK(std::isinf(team.threshold_.load()));
       REQUIRE(team.search_beams_.size() == 2);
       REQUIRE(team.work_stealing_.beams_.size() == 2);
       for (size_t thread = 0; thread < 2; ++thread) {
@@ -527,6 +426,55 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
   CHECK_THROWS_AS(searcher.spawn_threads(1, 0), std::invalid_argument);
 }
 
+TEST_CASE("Fixed and adaptive search support one or multiple workers with stealing off or on") {
+  constexpr size_t n = 32;
+  constexpr size_t degree = n - 1;
+  constexpr size_t stride = degree + 1;
+  std::vector<data_t> data(n);
+  std::vector<index_t> graph_data(n * stride);
+  for (index_t node = 0; node < n; ++node) {
+    data[node] = static_cast<float>(node);
+    graph_data[node * stride] = degree;
+    size_t position = node * stride + 1;
+    for (index_t neighbor = 0; neighbor < n; ++neighbor) {
+      if (neighbor != node) graph_data[position++] = neighbor;
+    }
+  }
+
+  Dataset dataset(data.data(), n, 1, DistanceType::L2);
+  Graph graph(graph_data.data(), n, degree);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.SP_.k = 4;
+  searcher.SP_.beam_width = n;
+  const data_t query[] = {12.0f};
+  const std::vector<const data_t*> queries = {query};
+  std::vector<std::vector<pair_t>> results;
+  std::vector<double> latencies;
+
+  for (size_t workers : {size_t{1}, size_t{4}}) {
+    for (size_t worker = 0; worker < workers; ++worker) {
+      searcher.set_start_nodes(worker, {static_cast<index_t>(worker)});
+    }
+    for (bool adaptive : {false, true}) {
+      searcher.SP_.gamma = adaptive ? 1.0f : MAX_FLOAT;
+      for (bool work_stealing : {false, true}) {
+        searcher.SP_.work_stealing = work_stealing;
+        searcher.spawn_threads(workers, 1);
+        searcher.search(queries, results, latencies);
+        searcher.kill_threads();
+
+        REQUIRE(results.size() == 1);
+        REQUIRE(results[0].size() == searcher.SP_.k);
+        CHECK(std::is_sorted(results[0].begin(), results[0].end()));
+        std::unordered_set<index_t> result_ids;
+        for (const pair_t& result : results[0]) {
+          CHECK(result_ids.insert(result.second).second);
+        }
+      }
+    }
+  }
+}
+
 TEST_CASE("Adaptive work stealing handles an imbalanced start beam") {
   constexpr size_t n = 4096;
   constexpr size_t dimension = 1;
@@ -550,7 +498,6 @@ TEST_CASE("Adaptive work stealing handles an imbalanced start beam") {
   searcher.set_start_nodes(1, starts);
   searcher.SP_.k = 1;
   searcher.SP_.gamma = 0.0f;
-  searcher.SP_.threshold_mode = ThresholdMode::BEST;
   searcher.SP_.work_stealing = true;
 
   const data_t query[] = {0.0f};
@@ -565,6 +512,106 @@ TEST_CASE("Adaptive work stealing handles an imbalanced start beam") {
   REQUIRE(results[0].size() == 1);
   CHECK(results[0][0] == pair_t(0.0f, 0));
   searcher.kill_threads();
+}
+
+TEST_CASE("An idle worker steals eligible work from an imbalanced victim") {
+  WorkStealingState state(2);
+  SearchBeam thief_beam;
+  SearchBeam victim_beam;
+  std::mutex thief_mutex;
+  std::mutex victim_mutex;
+  std::atomic<bool> thief_owner_waiting{false};
+  std::atomic<bool> victim_owner_waiting{false};
+  state.add_beam(&thief_beam, &thief_mutex, &thief_owner_waiting);
+  state.add_beam(&victim_beam, &victim_mutex, &victim_owner_waiting);
+  for (index_t node = 0; node < 6; ++node) {
+    victim_beam.insert(node, static_cast<float>(node));
+  }
+
+  TeamThreshold threshold;
+  threshold.publish(4.0f);
+  const Candidate stolen = state.wait_for_work(0, 2, &threshold, 0.0f);
+
+  REQUIRE(stolen.valid());
+  CHECK(stolen.id == 2);
+  CHECK(victim_beam.at(0)->flag == false);
+  CHECK(victim_beam.at(1)->flag == false);
+  CHECK(victim_beam.at(2)->flag == true);
+  CHECK(state.done_count_ == 0);
+  CHECK_FALSE(state.done_flags_[0].value.load(std::memory_order_acquire));
+  CHECK_FALSE(state.thief_active_);
+}
+
+TEST_CASE("Work stealing completes balanced, imbalanced, empty, and single-worker teams") {
+  constexpr size_t n = 1024;
+  constexpr size_t degree = n - 1;
+  constexpr size_t stride = degree + 1;
+  std::vector<data_t> data(n, 0.0f);
+  std::vector<index_t> graph_data(n * stride);
+  for (index_t node = 0; node < n; ++node) {
+    graph_data[node * stride] = degree;
+    size_t position = node * stride + 1;
+    for (index_t neighbor = 0; neighbor < n; ++neighbor) {
+      if (neighbor != node) graph_data[position++] = neighbor;
+    }
+  }
+  Dataset dataset(data.data(), n, 1, DistanceType::L2);
+  Graph graph(graph_data.data(), n, degree);
+  const data_t query[] = {0.0f};
+  const std::vector<const data_t*> queries = {query};
+
+  auto run_case = [&](const std::vector<std::vector<index_t>>& starts,
+                      float gamma, size_t beam_width) {
+    SwarmSearch searcher(&dataset, &graph);
+    for (size_t worker = 0; worker < starts.size(); ++worker) {
+      searcher.set_start_nodes(worker, starts[worker]);
+    }
+    searcher.SP_.k = 1;
+    searcher.SP_.beam_width = beam_width;
+    searcher.SP_.gamma = gamma;
+    searcher.SP_.work_stealing = true;
+
+    ThreadPool pool(&searcher, starts.size(), 1);
+    std::vector<std::vector<pair_t>> results;
+    std::vector<double> latencies;
+    pool.search(queries, &thread_main<DistanceType::L2, true>, results,
+                latencies);
+
+    const WorkStealingState& state = pool.team_info_[0]->work_stealing_;
+    CHECK(state.terminate_);
+    CHECK(state.done_count_ == starts.size());
+    CHECK_FALSE(state.thief_active_);
+    for (size_t worker = 0; worker < starts.size(); ++worker) {
+      CHECK(state.done_flags_[worker].value.load(std::memory_order_acquire));
+    }
+    REQUIRE(results.size() == 1);
+    CHECK(std::is_sorted(results[0].begin(), results[0].end()));
+    std::unordered_set<index_t> result_ids;
+    for (const pair_t& result : results[0]) {
+      CHECK(result_ids.insert(result.second).second);
+    }
+  };
+
+  std::vector<index_t> even;
+  std::vector<index_t> odd;
+  even.reserve(n / 2);
+  odd.reserve(n / 2);
+  for (index_t node = 0; node < n; ++node) {
+    (node % 2 == 0 ? even : odd).push_back(node);
+  }
+
+  SUBCASE("balanced fixed-width work") {
+    run_case({even, odd}, MAX_FLOAT, n);
+  }
+  SUBCASE("adaptive imbalanced work") {
+    run_case({{}, {0}}, 0.0f, n);
+  }
+  SUBCASE("no candidate exists outside protected prefixes") {
+    run_case({{0}, {1}}, MAX_FLOAT, 1);
+  }
+  SUBCASE("one worker") {
+    run_case({{0}}, MAX_FLOAT, 1);
+  }
 }
 
 TEST_CASE("runtime IP dispatch reaches both beam and swarm traversals") {

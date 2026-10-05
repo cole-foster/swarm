@@ -107,9 +107,6 @@ int main(int argc, char** argv) {
       app.add_option("-g,--gamma", gamma, "initial adaptive gamma; doubled as needed before binary search");
   std::vector<float> vec_gamma = {};
   app.add_option("--vec_g", vec_gamma, "adaptive gamma values to sweep");
-  std::string threshold_mode_name = "BEST";
-  CLI::Option* threshold_mode_option = app.add_option("--threshold_mode,--dk-mode", threshold_mode_name,
-                                                      "adaptive swarm bound: OWN_K, MIN_K, MAX_KW, BEST, RANK, or EXACT");
   bool work_stealing = false;
   app.add_flag("--work_stealing", work_stealing,
                "allow idle workers to claim unexplored candidates from active workers");
@@ -153,18 +150,6 @@ int main(int argc, char** argv) {
       return 2;
     }
   }
-  if (threshold_mode_option->count() > 0 && gamma_option->count() == 0 && vec_gamma.empty()) {
-    fprintf(stderr, "--threshold_mode requires --gamma or --vec_g\n");
-    return 2;
-  }
-  swarm::ThresholdMode threshold_mode;
-  try {
-    threshold_mode = swarm::threshold_mode_from_string(threshold_mode_name);
-  } catch (const std::exception& error) {
-    fprintf(stderr, "%s\n", error.what());
-    return 2;
-  }
-
   datasets::DataType data_type = datasets::DataType::Float;
   try {
     data_type = datasets::to_data_type(data_type_name);
@@ -232,7 +217,6 @@ int main(int argc, char** argv) {
   engine.k = k;
   engine.SP->k = k;
   engine.SP->beam_width = start_beam_width;  // init, varied by vec or optimization
-  engine.SP->threshold_mode = threshold_mode;
   engine.SP->work_stealing = work_stealing;
 
   // MARK: EVAL
@@ -282,9 +266,7 @@ int main(int argc, char** argv) {
   helper::Results results(dataset_name, k, 0.0, graph_path_name, method_name, "", true);
   const bool adaptive_mode = gamma_option->count() > 0 || !vec_gamma.empty();
   results.search_parameter_name = adaptive_mode ? "gamma" : "beam_width";
-  if (adaptive_mode) {
-    printf("Adaptive threshold mode: %s\n", swarm::threshold_mode_name(threshold_mode));
-  }
+  if (adaptive_mode) printf("Adaptive threshold: team minimum kth distance\n");
   auto header_str = results.init_results_file(out_directory);
   printf("%s\n", header_str.c_str());
   fflush(stdout);
@@ -306,7 +288,6 @@ int main(int argc, char** argv) {
       search_params_id += "-b-" + std::to_string(engine.SP->beam_width);
     } else {
       search_params_id += "-g-" + std::to_string(engine.SP->gamma);
-      search_params_id += "-dk-" + std::string(swarm::threshold_mode_name(engine.SP->threshold_mode));
     }
     auto row_str = results.save_results_row(search_params_id);
     printf("%s\n", row_str.c_str());

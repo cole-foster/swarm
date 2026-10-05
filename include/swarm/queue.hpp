@@ -95,10 +95,14 @@ class SearchBeam {
 
   // Claim the closest unexplored candidate outside a protected ranked prefix.
   // Concurrent callers must synchronize all access to this SearchBeam.
-  inline Candidate claim_for_steal(size_t protected_prefix) {
+  inline Candidate claim_for_steal(size_t protected_prefix,
+                                   float maximum_distance = MAX_FLOAT) {
     const size_t first_eligible = std::max(protected_prefix, next_);
     for (size_t position = first_eligible; position < queue_.size(); ++position) {
       if (queue_[position].flag) continue;
+      if (queue_[position].dist > maximum_distance) {
+        return Candidate{};
+      }
       queue_[position].flag = true;
       Candidate claimed = queue_[position];
       if (position == next_) {

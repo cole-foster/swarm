@@ -176,3 +176,18 @@ TEST_CASE("SearchBeam stealing returns invalid when only protected candidates re
   CHECK_FALSE(candidate.valid());
   CHECK(candidate.dist == MAX_FLOAT);
 }
+
+TEST_CASE("SearchBeam threshold rejection does not mark victim work") {
+  SearchBeam beam;
+  for (index_t id = 1; id <= 5; ++id) {
+    beam.insert(id, static_cast<float>(id));
+  }
+
+  const Candidate rejected = beam.claim_for_steal(2, 2.5f);
+  CHECK_FALSE(rejected.valid());
+
+  // The first candidate after the protected prefix must still be available.
+  const Candidate claimed = beam.claim_for_steal(2, 3.0f);
+  REQUIRE(claimed.valid());
+  CHECK(claimed.id == 3);
+}

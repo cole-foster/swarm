@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <sched.h>
+#include <thread>
 #include <swarm/swarm-search.hpp>
 #include <swarm/utils.hpp>
 
@@ -67,7 +68,7 @@ void SwarmSearch::search(const std::vector<const data_t*>& queries, std::vector<
   if (!thread_pool_) throw std::runtime_error("ERROR: SwarmSearch, threads not initialized");
   if (SP_.k == 0) throw std::invalid_argument("Search k must be greater than zero");
   if (thread_pool_->team_info_.empty() ||
-      SP_.k != thread_pool_->team_info_.front()->leaderboard_.rank_count()) {
+      SP_.k != thread_pool_->team_info_.front()->result_capacity_) {
     throw std::invalid_argument(
         "Search k changed after spawning the swarm thread pool; respawn threads after changing k");
   }
@@ -88,43 +89,14 @@ template <DistanceType Metric>
 void SwarmSearch::search_swarm_impl_(const std::vector<const data_t*>& queries,
                                      std::vector<std::vector<pair_t>>& results, std::vector<double>& latencies) {
   if (SP_.work_stealing) {
-    switch (SP_.threshold_mode) {
-      case ThresholdMode::OWN_K:
-        return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::OWN_K, true>, results, latencies);
-      case ThresholdMode::MIN_K:
-        return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::MIN_K, true>, results, latencies);
-      case ThresholdMode::MAX_KW:
-        return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::MAX_KW, true>, results, latencies);
-      case ThresholdMode::BEST:
-        return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::BEST, true>, results, latencies);
-      case ThresholdMode::RANK:
-        return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::RANK, true>, results, latencies);
-      case ThresholdMode::EXACT:
-        return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::EXACT, true>, results, latencies);
-    }
-    throw std::invalid_argument("Unknown adaptive threshold mode");
+    return thread_pool_->search(queries, &thread_main<Metric, true>, results, latencies);
   }
-
-  switch (SP_.threshold_mode) {
-    case ThresholdMode::OWN_K:
-      return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::OWN_K, false>, results, latencies);
-    case ThresholdMode::MIN_K:
-      return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::MIN_K, false>, results, latencies);
-    case ThresholdMode::MAX_KW:
-      return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::MAX_KW, false>, results, latencies);
-    case ThresholdMode::BEST:
-      return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::BEST, false>, results, latencies);
-    case ThresholdMode::RANK:
-      return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::RANK, false>, results, latencies);
-    case ThresholdMode::EXACT:
-      return thread_pool_->search(queries, &thread_main<Metric, ThresholdMode::EXACT, false>, results, latencies);
-  }
-  throw std::invalid_argument("Unknown adaptive threshold mode");
+  return thread_pool_->search(queries, &thread_main<Metric, false>, results, latencies);
 }
 
 // MARK: MAIN
 /* main function run continuously by the threads */
-template <DistanceType Metric, ThresholdMode Mode, bool WorkStealing>
+template <DistanceType Metric, bool WorkStealing>
 void* thread_main(void* arg) {
   /* init search context */
   ThreadContext& ctx = *reinterpret_cast<ThreadContext*>(arg);
@@ -143,7 +115,7 @@ void* thread_main(void* arg) {
   std::atomic<uint>& query_id = team.query_id_;
   pthread_barrier_t* barrier = &team.barrier_;
   AtomicVisitedBitset& team_list = team.visited_;
-  Leaderboard& leaderboard = team.leaderboard_;
+  TeamThreshold& threshold = team.threshold_;
   const SearchBeamViews& team_search_beams = team.search_beams_;
   BeamMergeWorkspace& merge_workspace = team.merge_workspace_;
 
@@ -153,7 +125,7 @@ void* thread_main(void* arg) {
     tStart = std::chrono::high_resolution_clock::now();
     query_id.store(pool.query_counter_->fetch_add(1));  // increment, pass to other threads
     team_list.reset();                                  // initializes shared list for next iter
-    leaderboard.reset();                                // clears bounds from the prior query
+    threshold.reset();                                  // clears the prior query's bound
     team.work_stealing_.reset();                        // clears work-stealing state
   }
 
@@ -162,47 +134,20 @@ void* thread_main(void* arg) {
   uint q = query_id.load(std::memory_order_relaxed);
   while (q < pool.num_queries_) {
     const data_t* query = (*pool.queries_)[q];
-#ifdef RECORD_WORKER_METRICS
-    const auto init_start = clock::now();
-#endif
     const size_t init_distances =
         searcher.swarm_init_beam_<Metric>(query, start_nodes, ctx.search_beam_, team_list);
-#ifdef RECORD_WORKER_METRICS
-    const auto init_end = clock::now();
-#else
     (void)init_distances;
-#endif
 
-    // Publish every initial rank before traversal. This also prevents a fast
-    // worker from claiming another worker's uninitialized start as a neighbor.
+    // Publish the initial local kth distance before traversal. The barrier also
+    // prevents a fast worker from stealing another worker's uninitialized start.
     if (SP.gamma != MAX_FLOAT) {
-      leaderboard.update(thread_id, ctx.search_beam_.size(),
-                         [&ctx](size_t rank) { return ctx.search_beam_.get_distance_at(rank); });
+      threshold.publish(ctx.search_beam_.get_distance_at(SP.k - 1));
     }
     pthread_barrier_wait(barrier);
 
-#ifdef RECORD_WORKER_METRICS
-    const auto internal_start = clock::now();
-#endif
     const size_t internal_distances =
-        searcher.internal_swarm_search_<Metric, Mode, WorkStealing>(query, ctx.search_beam_, ctx);
-#ifdef RECORD_WORKER_METRICS
-    const auto internal_end = clock::now();
-    const auto init_nanoseconds =
-        std::chrono::duration_cast<std::chrono::nanoseconds>(init_end - init_start).count();
-    const auto internal_nanoseconds =
-        std::chrono::duration_cast<std::chrono::nanoseconds>(internal_end - internal_start).count();
-    const size_t global_worker_id = team_id * pool.num_threads_per_team_ + thread_id;
-    PerWorkerQueryStats& stats =
-        pool.per_worker_query_stats_[static_cast<size_t>(q) * pool.num_threads_ + global_worker_id];
-    stats.distance_computations = init_distances + internal_distances;
-    const auto total_nanoseconds = init_nanoseconds + internal_nanoseconds;
-    // Zero marks an inactive team slot in the query-major metrics array.
-    stats.latency_nanoseconds =
-        total_nanoseconds > 0 ? static_cast<uint64_t>(total_nanoseconds) : uint64_t{1};
-#else
+        searcher.internal_swarm_search_<Metric, WorkStealing>(query, ctx.search_beam_, ctx);
     (void)internal_distances;
-#endif
     pthread_barrier_wait(barrier);
 
     // team leader saves result and increments thread
@@ -211,10 +156,13 @@ void* thread_main(void* arg) {
       tEnd = std::chrono::high_resolution_clock::now();
       (*pool.latencies_)[q] = std::chrono::duration<double, std::milli>(tEnd - tStart).count();
       tStart = std::chrono::high_resolution_clock::now();
-      query_id.store(pool.query_counter_->fetch_add(1));  // increment, pass to other threads
-      team_list.reset();                                  // initializes shared list for next iter
-      leaderboard.reset();                                // initializes bounds for next iter
-      team.work_stealing_.reset();                        // initializes stealing state for next iter
+      const uint next_query = pool.query_counter_->fetch_add(1);
+      query_id.store(next_query);  // increment, pass to other threads
+      if (next_query < pool.num_queries_) {
+        team_list.reset();            // initializes the shared list for next iter
+        threshold.reset();            // initializes the next query's bound
+        team.work_stealing_.reset();  // initializes stealing state for next iter
+      }
     }
 
     // all threads wait until done
@@ -252,68 +200,111 @@ size_t SwarmSearch::swarm_init_beam_(const data_t* query, const std::vector<inde
 }
 
 // MARK: WORK STEALING
-Candidate SwarmSearch::perform_work_stealing_(ThreadContext& ctx) const {
-  TeamContext& team = *ctx.thread_pool_->team_info_[ctx.team_id_];
-  WorkStealingState& state = team.work_stealing_;
-  const size_t worker = ctx.thread_id_;
-
+Candidate WorkStealingState::wait_for_work(size_t worker,
+                                           size_t protected_prefix,
+                                           const TeamThreshold* threshold,
+                                           float gamma) {
+  if (worker >= num_workers_) {
+    throw std::out_of_range("Work-stealing worker index is out of range");
+  }
+  if (beams_.size() != num_workers_) {
+    throw std::logic_error("Work-stealing beam views are incomplete");
+  }
+  // Join the idle set once, then either become the sole polling thief or park.
   {
-    std::lock_guard<std::mutex> coordination_lock(state.coordination_mutex_);
-    state.done_flags_[worker].value.store(true, std::memory_order_release);
+    std::unique_lock<std::mutex> coordination_lock(coordination_mutex_);
+    const bool was_done =
+        done_flags_[worker].value.exchange(true, std::memory_order_acq_rel);
+    if (!was_done) ++done_count_;
+
+    while (thief_active_ && !terminate_) {
+      idle_cv_.wait(coordination_lock, [this]() {
+        return terminate_ || !thief_active_;
+      });
+    }
+    if (terminate_) return Candidate{};
+    thief_active_ = true;
   }
 
+  size_t empty_rounds = 0;
   while (true) {
-    std::unique_lock<std::mutex> coordination_lock(state.coordination_mutex_);
-    if (state.terminate_) return Candidate{};
+    for (size_t offset = 1; offset < num_workers_; ++offset) {
+      const size_t victim = (worker + offset) % num_workers_;
+      if (done_flags_[victim].value.load(std::memory_order_acquire)) continue;
 
-    bool all_done = true;
-    for (size_t index = 0; index < state.num_workers_; ++index) {
-      if (!state.done_flags_[index].value.load(std::memory_order_acquire)) {
-        all_done = false;
-        break;
-      }
-    }
-    if (all_done) {
-      state.terminate_ = true;
-      return Candidate{};
-    }
-
-    for (size_t offset = 1; offset < state.num_workers_; ++offset) {
-      const size_t victim = (worker + offset) % state.num_workers_;
-      if (state.done_flags_[victim].value.load(std::memory_order_acquire)) continue;
-
-      WorkStealingBeamView& view = state.beams_[victim];
+      WorkStealingBeamView& view = beams_[victim];
       if (view.owner_waiting->load(std::memory_order_acquire)) continue;
 
       std::unique_lock<std::mutex> beam_lock(*view.mutex, std::try_to_lock);
       if (!beam_lock.owns_lock()) continue;
       if (view.owner_waiting->load(std::memory_order_acquire)) continue;
 
-      Candidate candidate = view.beam->claim_for_steal(SP_.k);
+      // Beam -> coordinator is the only nested lock order. Owners release
+      // their beam before entering the coordinator, so this cannot deadlock.
+      // Holding both locks closes the claim/idle race: the victim cannot mark
+      // itself done after this recheck and before the thief becomes active.
+      std::unique_lock<std::mutex> coordination_lock(coordination_mutex_);
+      if (terminate_ ||
+          done_flags_[victim].value.load(std::memory_order_acquire)) {
+        continue;
+      }
+
+      const float maximum_distance =
+          threshold ? adaptive_distance_limit(gamma, threshold->load())
+                    : MAX_FLOAT;
+      Candidate candidate =
+          view.beam->claim_for_steal(protected_prefix, maximum_distance);
       if (!candidate.valid()) continue;
 
-      state.done_flags_[worker].value.store(false, std::memory_order_release);
+      done_flags_[worker].value.store(false, std::memory_order_release);
+      assert(done_count_ > 0);
+      --done_count_;
+      thief_active_ = false;
+      coordination_lock.unlock();
+      idle_cv_.notify_one();
       return candidate;
     }
 
-    coordination_lock.unlock();
-    sched_yield();
+    {
+      std::lock_guard<std::mutex> coordination_lock(coordination_mutex_);
+      if (done_count_ == num_workers_) {
+        terminate_ = true;
+        thief_active_ = false;
+        idle_cv_.notify_all();
+        return Candidate{};
+      }
+    }
+
+    ++empty_rounds;
+    if (empty_rounds <= 4) {
+      sched_yield();
+    } else {
+      const size_t shift = std::min<size_t>(empty_rounds - 5, 5);
+      std::this_thread::sleep_for(
+          std::chrono::microseconds(size_t{1} << shift));
+    }
   }
 }
 
 // MARK: SEARCH
-template <DistanceType Metric, ThresholdMode Mode, bool WorkStealing>
+template <DistanceType Metric, bool WorkStealing>
 size_t SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const {
   const size_t team_id = ctx.team_id_;
   TeamContext& team = *ctx.thread_pool_->team_info_[team_id];
   AtomicVisitedBitset& team_list = team.visited_;
-  Leaderboard& leaderboard = team.leaderboard_;
+  TeamThreshold& team_threshold = team.threshold_;
 
   size_t local_distances = 0;
   size_t local_hops = 0;
   const bool adaptive = SP_.gamma != MAX_FLOAT;
   const size_t fixed_beam_size = std::max(SP_.k, SP_.beam_width);
-  std::vector<float>& threshold_scratch = ctx.threshold_scratch_;
+
+  const auto adaptive_threshold = [&]() {
+    return adaptive_distance_limit(SP_.gamma, team_threshold.load());
+  };
+  const auto publish_local_kth = [&]() {
+    team_threshold.publish(beam.get_distance_at(SP_.k - 1));
+  };
 
   if constexpr (!WorkStealing) {
     // Preserve the synchronization-free search path when stealing is disabled.
@@ -324,8 +315,7 @@ size_t SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam
       const float current_distance = beam.get_distance_at(beam_pos);
       float threshold = MAX_FLOAT;
       if (adaptive) {
-        const float dk = leaderboard.get_upperbound<Mode>(ctx.thread_id_, threshold_scratch);
-        threshold = (1.0f + SP_.gamma) * dk;
+        threshold = adaptive_threshold();
         if (current_distance > threshold) break;
         beam.prune(threshold, SP_.k);
       } else if (beam_pos >= SP_.beam_width) {
@@ -355,8 +345,7 @@ size_t SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam
       }
 
       if (adaptive && beam_changed) {
-        leaderboard.update(ctx.thread_id_, beam.size(),
-                           [&beam](size_t rank) { return beam.get_distance_at(rank); });
+        publish_local_kth();
       }
     }
   } else {
@@ -374,8 +363,7 @@ size_t SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam
         } else {
           current = *beam.at(beam_pos);
           if (adaptive) {
-            const float dk = leaderboard.get_upperbound<Mode>(ctx.thread_id_, threshold_scratch);
-            threshold = (1.0f + SP_.gamma) * dk;
+            threshold = adaptive_threshold();
             if (current.dist > threshold) {
               needs_work = true;
             } else {
@@ -388,7 +376,12 @@ size_t SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam
       }
 
       if (needs_work) {
-        current = perform_work_stealing_(ctx);
+        // Adaptive eligibility is checked inside the victim lock immediately
+        // before marking the candidate. Fixed-width stealing has no distance
+        // threshold.
+        current = team.work_stealing_.wait_for_work(
+            ctx.thread_id_, SP_.k, adaptive ? &team_threshold : nullptr,
+            SP_.gamma);
         if (!current.valid()) break;
 
         current.flag = true;
@@ -397,14 +390,20 @@ size_t SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam
           const bool beam_changed = adaptive ? beam.insert(current)
                                              : beam.insert_bounded(current, fixed_beam_size);
           if (adaptive && beam_changed) {
-            leaderboard.update(ctx.thread_id_, beam.size(),
-                               [&beam](size_t rank) { return beam.get_distance_at(rank); });
+            publish_local_kth();
           }
         }
 
         if (adaptive) {
-          const float dk = leaderboard.get_upperbound<Mode>(ctx.thread_id_, threshold_scratch);
-          threshold = (1.0f + SP_.gamma) * dk;
+          // Insertion may lower the team MIN_K. Reload it before expansion;
+          // rejected stolen work stays marked in both beams but its neighbors
+          // are never visited.
+          const float team_kth_distance = team_threshold.load();
+          threshold = adaptive_distance_limit(SP_.gamma, team_kth_distance);
+          if (!is_adaptive_candidate_eligible(
+                  current.dist, SP_.gamma, team_kth_distance)) {
+            continue;
+          }
         }
       }
 
@@ -435,8 +434,7 @@ size_t SwarmSearch::internal_swarm_search_(const data_t* query, SearchBeam& beam
           }
         }
         if (adaptive && beam_changed) {
-          leaderboard.update(ctx.thread_id_, beam.size(),
-                             [&beam](size_t rank) { return beam.get_distance_at(rank); });
+          publish_local_kth();
         }
       }
     }

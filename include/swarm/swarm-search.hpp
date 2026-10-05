@@ -11,17 +11,18 @@
 #include <pthread.h>
 
 #include <atomic>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
 #include <vector>
 #include <swarm/common.hpp>
 #include <swarm/dataset.hpp>
 #include <swarm/graph.hpp>
-#include <swarm/leaderboard.hpp>
 #include <swarm/list.hpp>
 #include <swarm/merge.hpp>
 #include <swarm/queue.hpp>
 #include <swarm/start-nodes.hpp>
+#include <swarm/team-threshold.hpp>
 
 namespace swarm {
 
@@ -29,13 +30,6 @@ struct ThreadContext;
 struct TeamContext;
 struct ThreadPool;
 class SwarmSearch;
-
-#ifdef RECORD_WORKER_METRICS
-struct PerWorkerQueryStats {
-  size_t distance_computations{0};
-  uint64_t latency_nanoseconds{0};
-};
-#endif
 
 // MARK: THREAD CXT
 // Per-thread struct to hold data, persistent across searches
@@ -50,7 +44,6 @@ struct ThreadContext {
   std::mutex search_beam_mutex_{};
   std::atomic<bool> beam_owner_waiting_{false};
   std::vector<Candidate> pending_candidates_{};
-  std::vector<float> threshold_scratch_{};
 
   ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool, size_t thread_id, size_t team_id);
   ThreadContext(const ThreadContext&) = delete;
@@ -80,12 +73,21 @@ struct WorkStealingState {
 
   void reset();
   void add_beam(SearchBeam* beam, std::mutex* mutex, std::atomic<bool>* owner_waiting);
+  Candidate wait_for_work(size_t worker, size_t protected_prefix,
+                          const TeamThreshold* threshold, float gamma);
 
   size_t num_workers_{0};
   std::unique_ptr<WorkStealingDoneFlag[]> done_flags_{};
   std::vector<WorkStealingBeamView> beams_{};
+
+  // All fields below are guarded by coordination_mutex_. Exactly one idle
+  // worker owns the thief role; the others park on idle_cv_. A successful
+  // claim wakes one waiter to take over, while final completion wakes all.
   std::mutex coordination_mutex_{};
-  bool terminate_{false};  // guarded by coordination_mutex_
+  std::condition_variable idle_cv_{};
+  size_t done_count_{0};
+  bool thief_active_{false};
+  bool terminate_{false};
 };
 
 // MARK: TEAM CXT
@@ -94,8 +96,9 @@ struct TeamContext {
   // per team variables
   pthread_barrier_t barrier_{};
   AtomicVisitedBitset visited_;
-  Leaderboard leaderboard_;
+  TeamThreshold threshold_;
   WorkStealingState work_stealing_;
+  size_t result_capacity_{0};
   std::atomic<uint> query_id_{0};
   SearchBeamViews search_beams_{};
   BeamMergeWorkspace merge_workspace_{};
@@ -136,9 +139,6 @@ struct ThreadPool {
   const std::vector<const data_t*>* queries_{};
   std::vector<std::vector<pair_t>>* results_{};
   std::vector<double>* latencies_{};
-#ifdef RECORD_WORKER_METRICS
-  std::vector<PerWorkerQueryStats> per_worker_query_stats_{};
-#endif
 };  // struct ThreadPool
 
 // MARK: SEARCH PARAMS
@@ -147,7 +147,6 @@ struct SwarmSearchParams {
   size_t k{1};
   size_t beam_width{4};
   float gamma{MAX_FLOAT};
-  ThresholdMode threshold_mode{ThresholdMode::BEST};
   bool work_stealing{false};
   size_t max_neighbors{0};
 
@@ -186,7 +185,7 @@ class SwarmSearch {
   template <DistanceType Metric>
   size_t swarm_init_beam_(const data_t* query, const std::vector<index_t>& start_nodes, SearchBeam& beam,
                           AtomicVisitedBitset& visited) const;
-  template <DistanceType Metric, ThresholdMode Mode, bool WorkStealing>
+  template <DistanceType Metric, bool WorkStealing>
   size_t internal_swarm_search_(const data_t* query, SearchBeam& beam, ThreadContext& ctx) const;
 
   // getters
@@ -197,9 +196,6 @@ class SwarmSearch {
     return;
   }
   inline const std::vector<index_t>* get_start_nodes(size_t id) const { return &start_nodes_[id]; }
-#ifdef RECORD_WORKER_METRICS
-  const std::vector<PerWorkerQueryStats>& get_per_worker_query_stats() const;
-#endif
 
   // metrics
   mutable std::atomic<size_t> metrics_hops_{0};
@@ -221,8 +217,6 @@ class SwarmSearch {
   template <DistanceType Metric>
   void search_swarm_impl_(const std::vector<const data_t*>& queries, std::vector<std::vector<pair_t>>& results,
                           std::vector<double>& latencies);
-  Candidate perform_work_stealing_(ThreadContext& ctx) const;
-
   /* graph */
   const Graph* graph_{nullptr};               // non-owning view, cannot change graph
   StartNodes* start_node_selector_{nullptr};  // owning view
@@ -243,7 +237,7 @@ class SwarmSearch {
 };  // class SwarmSearch
 
 /* declaring the main thread functions for pthread */
-template <DistanceType Metric, ThresholdMode Mode, bool WorkStealing>
+template <DistanceType Metric, bool WorkStealing>
 void* thread_main(void* arg);
 
 };  // namespace swarm

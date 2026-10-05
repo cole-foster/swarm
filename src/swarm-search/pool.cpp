@@ -21,14 +21,6 @@
 namespace swarm {
 namespace {
 
-size_t checked_scratch_size(size_t num_workers, size_t k) {
-  if (k == 0) throw std::invalid_argument("Swarm thread pool requires k greater than zero");
-  if (num_workers > std::numeric_limits<size_t>::max() / k) {
-    throw std::length_error("Adaptive threshold scratch size overflow");
-  }
-  return num_workers * k;
-}
-
 void create_pinned_thread(pthread_t* thread, size_t cpu_id, void* (*entry_point)(void*), void* argument) {
 #ifdef _PIN_THREADS
   if (cpu_id >= CPU_SETSIZE) {
@@ -200,6 +192,8 @@ WorkStealingState::WorkStealingState(size_t num_workers)
 
 void WorkStealingState::reset() {
   terminate_ = false;
+  done_count_ = 0;
+  thief_active_ = false;
   for (size_t worker = 0; worker < num_workers_; ++worker) {
     done_flags_[worker].value.store(false, std::memory_order_relaxed);
   }
@@ -221,14 +215,12 @@ ThreadContext::ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_poo
     : searcher_(searcher),
       thread_pool_(thread_pool),
       thread_id_(thread_id),
-      team_id_(team_id),
-      threshold_scratch_(
-          checked_scratch_size(thread_pool->num_threads_per_team_, searcher->get_search_params().k)) {}
+      team_id_(team_id) {}
 
 TeamContext::TeamContext(size_t dataset_size, size_t num_threads, uint initial_query_id, size_t result_capacity)
     : visited_(dataset_size),
-      leaderboard_(num_threads, result_capacity),
       work_stealing_(num_threads),
+      result_capacity_(result_capacity),
       query_id_(initial_query_id) {
   const int error = pthread_barrier_init(&barrier_, nullptr, static_cast<unsigned>(num_threads));
   if (error != 0) {
@@ -303,13 +295,6 @@ void ThreadPool::search(const std::vector<const data_t*>& queries, worker_fn_t w
   results_ = &results;
   latencies.resize(num_queries_);
   latencies_ = &latencies;
-#ifdef RECORD_WORKER_METRICS
-  if (num_queries_ > std::numeric_limits<size_t>::max() / num_threads_) {
-    throw std::length_error("Per-worker metrics size exceeds size_t range");
-  }
-  per_worker_query_stats_.assign(static_cast<size_t>(num_queries_) * num_threads_, {});
-#endif
-
   WorkerStartGate gate;
   std::vector<WorkerLaunchTask> launch_tasks;
   launch_tasks.reserve(num_threads_);
@@ -353,14 +338,5 @@ void SwarmSearch::kill_threads() {
   if (thread_pool_) delete thread_pool_;
   thread_pool_ = nullptr;
 }
-
-#ifdef RECORD_WORKER_METRICS
-const std::vector<PerWorkerQueryStats>& SwarmSearch::get_per_worker_query_stats() const {
-  if (!thread_pool_) {
-    throw std::runtime_error("ERROR: SwarmSearch, threads not initialized");
-  }
-  return thread_pool_->per_worker_query_stats_;
-}
-#endif
 
 }  // namespace swarm
