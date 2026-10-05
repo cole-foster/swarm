@@ -110,6 +110,9 @@ int main(int argc, char** argv) {
   std::string threshold_mode_name = "BEST";
   CLI::Option* threshold_mode_option = app.add_option("--threshold_mode,--dk-mode", threshold_mode_name,
                                                       "adaptive swarm bound: OWN_K, MIN_K, MAX_KW, BEST, RANK, or EXACT");
+  bool work_stealing = false;
+  app.add_flag("--work_stealing", work_stealing,
+               "allow idle workers to claim unexplored candidates from active workers");
 
   CLI11_PARSE(app, argc, argv);
 
@@ -230,6 +233,7 @@ int main(int argc, char** argv) {
   engine.SP->k = k;
   engine.SP->beam_width = start_beam_width;  // init, varied by vec or optimization
   engine.SP->threshold_mode = threshold_mode;
+  engine.SP->work_stealing = work_stealing;
 
   // MARK: EVAL
   /* setup the evaluation lambda function */
@@ -297,6 +301,7 @@ int main(int argc, char** argv) {
 
     std::string search_params_id =
         method_name + "-w-" + std::to_string(engine.num_threads_per_team) + "-t-" + std::to_string(engine.num_teams);
+    search_params_id += engine.SP->work_stealing ? "-ws-on" : "-ws-off";
     if (engine.SP->gamma == MAX_FLOAT) {
       search_params_id += "-b-" + std::to_string(engine.SP->beam_width);
     } else {

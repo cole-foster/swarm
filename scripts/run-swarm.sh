@@ -49,8 +49,7 @@ START_BEAM_WIDTH=4
 # GAMMA=""
 GAMMA="0.2"
 # Adaptive swarm bound: OWN_K, MIN_K, MAX_KW, BEST, RANK, or EXACT.
-THRESHOLD_MODE="RANK"
-
+THRESHOLD_MODE="EXACT"
 
 # Leave empty to optimize beam width for RECALL_VEC. When populated, this must
 # contain one beam width for each corresponding WORKERS_VEC/TEAM_VEC entry.

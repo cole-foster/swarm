@@ -225,7 +225,7 @@ TEST_CASE("Swarm k is fixed for the lifetime of its thread pool") {
 
 TEST_CASE("Swarm start-node claims remove duplicates within and across worker beams") {
   constexpr data_t data[] = {0.0f, 1.0f};
-  constexpr index_t graph_data[] = {1, 1, 1, 0};
+  constexpr index_t graph_data[] = {1, 0, 1, 1};
   Dataset dataset(data, 2, 1, DistanceType::L2);
   Graph graph(graph_data, 2, 1);
   SwarmSearch searcher(&dataset, &graph);
@@ -233,7 +233,6 @@ TEST_CASE("Swarm start-node claims remove duplicates within and across worker be
   searcher.set_start_nodes(1, {0});
   searcher.SP_.k = 1;
   searcher.SP_.gamma = 0.0f;
-  searcher.SP_.max_steps = 0;
 
   const std::vector<const data_t*> queries = {data};
   std::vector<std::vector<pair_t>> results;
@@ -393,6 +392,7 @@ TEST_CASE("All aggregate modes handle multiple workers and query-order changes")
   searcher.set_start_nodes(1, {n - 1});
   searcher.SP_.k = 3;  // ceil(k/w)=2 exercises a non-divisible local rank.
   searcher.SP_.gamma = 1.0f;
+  searcher.SP_.work_stealing = true;
   searcher.spawn_threads(2, 1);
 
   const std::vector<index_t> query_ids = {2, 9};
@@ -469,9 +469,12 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
       CHECK(team.leaderboard_.get_min_k() == MAX_FLOAT);
       CHECK(team.leaderboard_.get_max_kw(0) == MAX_FLOAT);
       REQUIRE(team.search_beams_.size() == 2);
+      REQUIRE(team.work_stealing_.beams_.size() == 2);
       for (size_t thread = 0; thread < 2; ++thread) {
         const size_t global_thread = team_id * 2 + thread;
         CHECK(team.search_beams_[thread] == &initialized_pool.thread_info_[global_thread]->search_beam_);
+        CHECK(team.work_stealing_.beams_[thread].beam ==
+              &initialized_pool.thread_info_[global_thread]->search_beam_);
       }
     }
   }
@@ -493,6 +496,7 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
   for (size_t worker = 0; worker < 4; ++worker) {
     searcher.set_start_nodes(worker, {static_cast<index_t>(worker)});
   }
+  searcher.SP_.work_stealing = true;
   searcher.spawn_threads(4, 1);
   searcher.search(queries, results, latencies);
   REQUIRE(results.size() == query_ids.size());
@@ -517,8 +521,50 @@ TEST_CASE("SwarmSearch returns sorted unique results") {
   }
   searcher.kill_threads();
 
+  searcher.SP_.work_stealing = false;
+
   CHECK_THROWS_AS(searcher.spawn_threads(0, 1), std::invalid_argument);
   CHECK_THROWS_AS(searcher.spawn_threads(1, 0), std::invalid_argument);
+}
+
+TEST_CASE("Adaptive work stealing handles an imbalanced start beam") {
+  constexpr size_t n = 4096;
+  constexpr size_t dimension = 1;
+  constexpr size_t degree = 1;
+  constexpr size_t stride = degree + 1;
+
+  std::vector<data_t> data(n, 0.0f);
+  std::vector<index_t> graph_data(n * stride);
+  std::vector<index_t> starts;
+  starts.reserve(n);
+  for (index_t node = 0; node < n; ++node) {
+    graph_data[node * stride] = degree;
+    graph_data[node * stride + 1] = node;
+    starts.push_back(node);
+  }
+
+  Dataset dataset(data.data(), n, dimension, DistanceType::L2);
+  Graph graph(graph_data.data(), n, degree);
+  SwarmSearch searcher(&dataset, &graph);
+  searcher.set_start_nodes(0, {});
+  searcher.set_start_nodes(1, starts);
+  searcher.SP_.k = 1;
+  searcher.SP_.gamma = 0.0f;
+  searcher.SP_.threshold_mode = ThresholdMode::BEST;
+  searcher.SP_.work_stealing = true;
+
+  const data_t query[] = {0.0f};
+  const std::vector<const data_t*> queries = {query};
+  std::vector<std::vector<pair_t>> results;
+  std::vector<double> latencies;
+
+  searcher.spawn_threads(2, 1);
+  searcher.search(queries, results, latencies);
+
+  REQUIRE(results.size() == 1);
+  REQUIRE(results[0].size() == 1);
+  CHECK(results[0][0] == pair_t(0.0f, 0));
+  searcher.kill_threads();
 }
 
 TEST_CASE("runtime IP dispatch reaches both beam and swarm traversals") {
@@ -565,6 +611,7 @@ TEST_CASE("runtime IP dispatch reaches both beam and swarm traversals") {
   searcher.kill_beam_threads();
 
   searcher.spawn_threads(1, 1);
+  searcher.SP_.work_stealing = true;
   searcher.search(queries, results, latencies);
   REQUIRE(results.size() == 1);
   CHECK(results[0] == expected);

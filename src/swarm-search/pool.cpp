@@ -114,7 +114,10 @@ void* initialize_team_context(void* raw_task) noexcept {
       if (!task.pool->thread_info_[global_thread_id]) {
         throw std::runtime_error("Worker context was not initialized");
       }
-      team->search_beams_.push_back(&task.pool->thread_info_[global_thread_id]->search_beam_);
+      ThreadContext& worker = *task.pool->thread_info_[global_thread_id];
+      team->search_beams_.push_back(&worker.search_beam_);
+      team->work_stealing_.add_beam(&worker.search_beam_, &worker.search_beam_mutex_,
+                                    &worker.beam_owner_waiting_);
     }
     if (task.team_id == 0) {
       task.pool->query_counter_ = std::make_unique<std::atomic<uint>>(uint{0});
@@ -185,6 +188,34 @@ void* launch_worker(void* raw_task) {
 }  // namespace
 
 // MARK: CONTEXT
+WorkStealingState::WorkStealingState(size_t num_workers)
+    : num_workers_(num_workers),
+      done_flags_(std::make_unique<WorkStealingDoneFlag[]>(num_workers)) {
+  if (num_workers_ == 0) {
+    throw std::invalid_argument("Work stealing requires at least one worker");
+  }
+  beams_.reserve(num_workers_);
+  reset();
+}
+
+void WorkStealingState::reset() {
+  terminate_ = false;
+  for (size_t worker = 0; worker < num_workers_; ++worker) {
+    done_flags_[worker].value.store(false, std::memory_order_relaxed);
+  }
+}
+
+void WorkStealingState::add_beam(SearchBeam* beam, std::mutex* mutex,
+                                 std::atomic<bool>* owner_waiting) {
+  if (!beam || !mutex || !owner_waiting) {
+    throw std::invalid_argument("Work-stealing beam view contains a null pointer");
+  }
+  if (beams_.size() >= num_workers_) {
+    throw std::logic_error("Too many work-stealing beam views");
+  }
+  beams_.push_back({beam, mutex, owner_waiting});
+}
+
 ThreadContext::ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_pool, size_t thread_id,
                              size_t team_id)
     : searcher_(searcher),
@@ -197,6 +228,7 @@ ThreadContext::ThreadContext(const SwarmSearch* searcher, ThreadPool* thread_poo
 TeamContext::TeamContext(size_t dataset_size, size_t num_threads, uint initial_query_id, size_t result_capacity)
     : visited_(dataset_size),
       leaderboard_(num_threads, result_capacity),
+      work_stealing_(num_threads),
       query_id_(initial_query_id) {
   const int error = pthread_barrier_init(&barrier_, nullptr, static_cast<unsigned>(num_threads));
   if (error != 0) {

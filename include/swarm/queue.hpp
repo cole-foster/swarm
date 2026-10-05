@@ -17,11 +17,13 @@ namespace swarm {
 
 // a single candidate (node id & distance)
 struct Candidate {
-  index_t id{0};
+  index_t id{INVALID_INDEX};
   float dist{MAX_FLOAT};
   bool flag{false};
 
+  Candidate() = default;
   Candidate(index_t id1, float dist1, bool flag1 = false) : id(id1), dist(dist1), flag(flag1) {};
+  inline bool valid() const { return id != INVALID_INDEX; }
   // Sort by distance, breaking ties deterministically by node ID.
   inline bool operator<(const Candidate& x) const { return (dist < x.dist) || (dist == x.dist && id < x.id); }
 };  // class Candidate
@@ -89,6 +91,22 @@ class SearchBeam {
       ++next_;
     }
     return position;
+  }
+
+  // Claim the closest unexplored candidate outside a protected ranked prefix.
+  // Concurrent callers must synchronize all access to this SearchBeam.
+  inline Candidate claim_for_steal(size_t protected_prefix) {
+    const size_t first_eligible = std::max(protected_prefix, next_);
+    for (size_t position = first_eligible; position < queue_.size(); ++position) {
+      if (queue_[position].flag) continue;
+      queue_[position].flag = true;
+      Candidate claimed = queue_[position];
+      if (position == next_) {
+        while (next_ < queue_.size() && queue_[next_].flag) ++next_;
+      }
+      return claimed;
+    }
+    return Candidate{};
   }
 
   inline std::vector<pair_t> get_pair_vec() const {

@@ -194,11 +194,13 @@ one `nth_element` to select its kth-smallest value. Each thread owns a reusable
 `workers * k` float scratch array for these selections.
 
 All aggregate values upper-bound the kth distance in the distinct union of
-worker candidates. Missing ranks are represented by `MAX_FLOAT`, so a bound
-does not tighten before it has enough supporting candidates. The shared visited
-bitset ensures candidate IDs are unique across worker beams. Leaderboard loads
-and stores use relaxed atomics: stale observations are acceptable, while every
-slot remains race-free.
+published worker candidates. Missing ranks are represented by `MAX_FLOAT`, so
+a bound does not tighten before it has enough supporting candidates. The shared
+visited bitset makes normal discovery unique across worker beams. Work stealing
+may copy a candidate between beams, but it only takes candidates outside the
+victim's protected top `k`, so the duplicate is not published in the victim's
+leaderboard row. Leaderboard loads and stores use relaxed atomics: stale
+observations are acceptable, while every slot remains race-free.
 
 At the beginning of an iteration, a worker reads its selected bound and defines
 `threshold = (1 + gamma) * d_k`. A current candidate beyond the threshold
@@ -207,6 +209,25 @@ least its first `k` candidates, and only neighbors within that iteration's
 fixed threshold are inserted. This makes every local order statistic
 monotonically nonincreasing. After an iteration that inserts a candidate, the
 worker publishes its complete first-k ranked prefix for the next iteration.
+
+When runtime work stealing is enabled, each worker context also owns a beam
+mutex, an owner-priority flag, and reusable pending-candidate storage. Beam
+owners set the priority flag before taking the mutex. Thieves check that flag,
+use `try_lock` only, and check the flag again after locking, so thieves never
+queue ahead of an owner. Neighbor distances are computed without holding the
+beam mutex and accepted candidates are inserted as one owner-locked batch.
+
+Each team owns a `WorkStealingState` with padded atomic idle flags, mutable beam
+views, a coordination mutex, and a termination announcement. An idle worker
+polls active victims beginning at the next worker ID and claims the nearest
+unexplored candidate outside the victim's top `k`. The victim copy is marked
+expanded but not removed. A successful thief clears its idle flag before
+leaving the coordinator, inserts an expanded copy into its own beam, and visits
+its neighbors using the thief's current threshold. The coordination mutex
+serializes stealing workers and makes the all-idle termination snapshot
+definitive. Waiting workers call `sched_yield` when no claim is immediately
+available. The normal search specialization bypasses this state entirely.
+
 Beam width does not participate in adaptive mode. Because the leaderboard and
 thread scratch are allocated when the pool is spawned, changing `k` requires
 respawning the swarm threads.
@@ -214,10 +235,11 @@ respawning the swarm threads.
 For each neighbor successfully claimed in the shared visited list, the worker
 computes its distance before applying the active insertion rule.
 
-Workers do not lock their queues or exchange candidates during traversal.
-Cooperation occurs through the shared visited list and relaxed-atomic
-leaderboard. Each worker reduces its queue to `k` candidates before the final
-team merge.
+With work stealing disabled, workers do not lock their queues or exchange
+candidates during traversal; cooperation occurs only through the shared
+visited list and relaxed-atomic leaderboard. With stealing enabled, the
+owner-priority protocol above protects beam access. Each worker reduces its
+queue to `k` candidates before the final team merge.
 
 ## Search-parameter optimization
 

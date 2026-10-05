@@ -68,6 +68,21 @@ parameter column for adaptive runs. Each row records the optimized or explicitly
 selected value. Adaptive swarm result identifiers also record the threshold
 mode. `scripts/test-adaptive.sh` sweeps all six modes without rebuilding.
 
+#### Work stealing
+
+Pass `--work_stealing` to allow a worker that reaches its fixed-width or
+adaptive stopping condition to help another worker in the same team. An idle
+worker polls active workers in round-robin order beginning with its successor
+and claims the closest unexplored candidate outside the victim's first `k`
+positions. The candidate remains in the victim beam marked explored, while the
+thief copies it into its own beam and expands it using its own current threshold.
+
+Beam owners have priority over thieves. Owners announce that they need their
+beam before locking it; thieves never wait for a beam lock and abandon a claim
+if the owner requests access. When every worker is idle, one coordinated
+all-done decision terminates the team. Work stealing is disabled by default,
+and the disabled search path does not acquire beam locks.
+
 #### Per-worker metrics
 
 Per-query, per-worker distance counts and search latency are available in a

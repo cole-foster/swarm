@@ -170,8 +170,7 @@ void SwarmSearch::internal_beam_search(const data_t* query, SearchBeam& beam,
   beam.reset_marks();
 
   /* perform the beam search loop using this team's visited list */
-  size_t num_steps = 0;
-  while (++num_steps <= SP_.max_steps) {
+  while (true) {
     size_t beam_pos = beam.get_next_and_mark();
     if (beam_pos >= beam.size()) break;  // nothing left to explore
 

@@ -141,3 +141,38 @@ TEST_CASE("SearchBeam pruning can preserve a minimum ranked prefix") {
   REQUIRE(beam.size() == 5);
   CHECK(beam.get_distance_at(4) == doctest::Approx(5.0f));
 }
+
+TEST_CASE("SearchBeam stealing protects top k and claims the closest eligible candidate") {
+  SearchBeam beam;
+  for (index_t id = 1; id <= 6; ++id) {
+    beam.insert(id, static_cast<float>(id));
+  }
+
+  Candidate first = beam.claim_for_steal(3);
+  REQUIRE(first.valid());
+  CHECK(first.id == 4);
+  CHECK(first.flag);
+
+  Candidate second = beam.claim_for_steal(3);
+  REQUIRE(second.valid());
+  CHECK(second.id == 5);
+
+  CHECK(beam.get_next_and_mark() == 0);
+  CHECK(beam.get_next_and_mark() == 1);
+  CHECK(beam.get_next_and_mark() == 2);
+  CHECK(beam.get_next_and_mark() == 5);
+
+  Candidate last = beam.claim_for_steal(3);
+  CHECK_FALSE(last.valid());
+  CHECK(last.id == INVALID_INDEX);
+}
+
+TEST_CASE("SearchBeam stealing returns invalid when only protected candidates remain") {
+  SearchBeam beam;
+  beam.insert(1, 1.0f);
+  beam.insert(2, 2.0f);
+
+  const Candidate candidate = beam.claim_for_steal(2);
+  CHECK_FALSE(candidate.valid());
+  CHECK(candidate.dist == MAX_FLOAT);
+}
