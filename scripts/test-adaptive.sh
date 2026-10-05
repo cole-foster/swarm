@@ -35,7 +35,6 @@ NUM_WORKERS=48
 NUM_TEAMS=1
 NUM_QUERIES=10000
 GAMMA_VEC=(0.0 0.05 0.1 0.15 0.2 0.25 0.3 0.35 0.4 0.45 0.5)
-THRESHOLD_MODES=(OWN_K MIN_K MAX_KW BEST RANK EXACT)
 
 # MARK: DATASET
 case "$DATASET_NAME" in
@@ -120,8 +119,5 @@ printf '=========================================================\n'
 printf '__________ RUNNING ADAPTIVE SWARM FOR %s __________\n' "$DATASET_NAME"
 printf '=========================================================\n'
 cd "$SCRIPT_DIR"
-for threshold_mode in "${THRESHOLD_MODES[@]}"; do
-  printf '\nThreshold mode: %s\n' "$threshold_mode" | tee -a "$OUT"
-  "$EXECUTABLE" "${SEARCH_ARGS[@]}" --method "SWARM-ADAPTIVE-${threshold_mode}" \
-    --threshold_mode "$threshold_mode" 2>&1 | tee -a "$OUT"
-done
+"$EXECUTABLE" "${SEARCH_ARGS[@]}" --method "SWARM-ADAPTIVE-MIN-K" \
+  2>&1 | tee -a "$OUT"
