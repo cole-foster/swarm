@@ -21,6 +21,7 @@ graph_dir=${GRAPH_DIR:-/users/cfoste18/data/cfoste18/swarm/graphs}
 num_queries=${NUM_QUERIES:-10000}
 fixed_gamma=${FIXED_GAMMA:-0.2}
 mkdir -p "$output_dir"
+output_dir="${output_dir%/}/"
 
 common_args=(
   -D MSSPACEV10M
@@ -33,7 +34,6 @@ common_args=(
   -G "$graph_dir/MSSPACEV10M-Vamana-R-64-L-128-a-1.1-two_pass-1.graph"
   -T "$num_queries"
   -k 10
-  -t 1
   -o "$output_dir"
 )
 
@@ -47,8 +47,17 @@ run_one() {
   local phase=$2
   local recall=$3
   local stealing=$4
+  local teams
+  case "$workers" in
+    12) teams=4 ;;
+    24) teams=2 ;;
+    *)
+      printf 'Unsupported worker count: %s\n' "$workers" >&2
+      return 2
+      ;;
+  esac
   local method="${flavor}-${phase}-${workers}w-ws-${stealing}"
-  local args=("${common_args[@]}" -m "$workers" --method "$method"
+  local args=("${common_args[@]}" -m "$workers" -t "$teams" --method "$method"
               --gamma "$fixed_gamma" -a "$recall"
               "${reference_threshold_args[@]}")
   if [[ "$stealing" == on ]]; then
