@@ -8,10 +8,10 @@ trap 'status=$?; printf "run-parlay.sh failed at line %s (exit status %s)\n" "$L
 # paths
 DATA_DIR="/users/cfoste18/data/cfoste18/datasets/"
 GRAPH_DIR="/users/cfoste18/data/cfoste18/swarm/graphs/"
-RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/10-1/"
+RESULTS_DIR="/users/cfoste18/data/cfoste18/swarm/results/10-6/"
 LOG_DIR="/users/cfoste18/data/cfoste18/swarm/logs/"
 
-SCRIPT_DIR="/users/cfoste18/data/cfoste18/swarm/swarm/build/scripts/"
+SCRIPT_DIR="/users/cfoste18/data/cfoste18/swarm/swarm/build-release/scripts/"
 EXECUTABLE="./run_swarm"
 
 usage() {
@@ -47,9 +47,9 @@ START_BEAM_WIDTH=4
 # optimizer doubles this value only when needed; target recall 0 uses it
 # directly. Leave empty to use the fixed beam-width recall tuner.
 # GAMMA=""
-GAMMA="0.2"
+GAMMA=""
 # Adaptive swarm bound: OWN_K, MIN_K, MAX_KW, BEST, RANK, or EXACT.
-THRESHOLD_MODE="EXACT"
+# THRESHOLD_MODE="EXACT"
 
 # Leave empty to optimize beam width for RECALL_VEC. When populated, this must
 # contain one beam width for each corresponding WORKERS_VEC/TEAM_VEC entry.
@@ -138,13 +138,14 @@ SEARCH_ARGS=(
   -t "${TEAM_VEC[@]}"
   -b "$START_BEAM_WIDTH"
   -o "$RESULTS_DIR"
+  --work_stealing
 )
 
 if (( ${#BEAM_VEC[@]} > 0 )); then
   SEARCH_ARGS+=(--vec_b "${BEAM_VEC[@]}")
 fi
 if [[ -n "$GAMMA" ]]; then
-  SEARCH_ARGS+=(--gamma "$GAMMA" --threshold_mode "$THRESHOLD_MODE")
+  SEARCH_ARGS+=(--gamma "$GAMMA") # --threshold_mode "$THRESHOLD_MODE")
 fi
 
 # MARK: RUN
